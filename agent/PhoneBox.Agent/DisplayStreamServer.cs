@@ -23,7 +23,8 @@ public static class DisplayStreamServer
                     using var stream = client.GetStream();
                     while (!ct.IsCancellationRequested)
                     {
-                        var frame = DisplayCaptureService.CapturePrimaryPng();
+                        var idx = VirtualDisplayManager.IsDriverAvailable() ? VirtualDisplayManager.VirtualDisplayIndex : 0;
+                        var frame = VirtualDisplayCapture.CaptureMonitorPng(idx);
                         await stream.WriteAsync(BitConverter.GetBytes(frame.Length), ct);
                         await stream.WriteAsync(frame, ct);
                         await Task.Delay(100, ct);
