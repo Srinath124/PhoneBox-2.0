@@ -25,7 +25,10 @@ public static class DisplayStreamServer
                     {
                         var idx = VirtualDisplayManager.IsDriverAvailable() ? VirtualDisplayManager.VirtualDisplayIndex : 0;
                         var frame = VirtualDisplayCapture.CaptureMonitorPng(idx);
-                        await stream.WriteAsync(BitConverter.GetBytes(frame.Length), ct);
+                        // big-endian length prefix to match Kotlin DataInputStream.readInt
+                        var lenBytes = BitConverter.GetBytes(frame.Length);
+                        if (BitConverter.IsLittleEndian) Array.Reverse(lenBytes);
+                        await stream.WriteAsync(lenBytes, ct);
                         await stream.WriteAsync(frame, ct);
                         await Task.Delay(100, ct);
                     }

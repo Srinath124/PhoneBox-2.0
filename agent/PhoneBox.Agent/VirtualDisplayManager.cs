@@ -8,16 +8,15 @@ public static class VirtualDisplayManager
 {
     public static bool IsDriverAvailable()
     {
-        // Parsec VDD registers a display adapter; detection via monitor count > 1 is a heuristic.
-        return Screen.AllScreens.Length > 1;
+        return ParsecVddInterface.IsAvailable();
     }
 
     public static int VirtualDisplayIndex
     {
         get
         {
-            // Heuristic: last monitor is the virtual one if more than one.
-            return Screen.AllScreens.Length > 1 ? Screen.AllScreens.Length - 1 : 0;
+            // When driver available, the virtual display is the last monitor.
+            return (Screen.AllScreens.Length > 1) ? Screen.AllScreens.Length - 1 : 0;
         }
     }
 }
