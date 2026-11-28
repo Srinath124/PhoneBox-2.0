@@ -10,7 +10,7 @@ class DisplayStreamReconnect(private val host: String, private val port: Int) {
         return client!!
     }
 
-    fun readFrame(): ByteArray = client!!.readFrame()
+    fun readFrame(): Pair<ByteArray, Long> = client!!.readFrame()
 
     @Synchronized
     fun disconnect() {

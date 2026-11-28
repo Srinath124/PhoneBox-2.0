@@ -15,12 +15,13 @@ class DisplayStreamClient(host: String, port: Int) {
         input = DataInputStream(BufferedInputStream(socket.getInputStream()))
     }
 
-    fun readFrame(): ByteArray {
-        val len = input.readInt() // big-endian, matches Windows side
-        if (len <= 0 || len > 16 * 1024 * 1024) throw java.io.IOException("invalid frame length: $len")
+    fun readFrame(): Pair<ByteArray, Long> {
+        val len = input.readInt() // big-endian
+        if (len <= 0 || len > 10 * 1024 * 1024) throw java.io.IOException("invalid frame length: $len")
+        val timestamp = input.readLong() // big-endian
         val buf = ByteArray(len)
         input.readFully(buf)
-        return buf
+        return buf to timestamp
     }
 
     fun close() {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Windows.Forms;
 
 namespace PhoneBox.Agent;
 
@@ -46,6 +47,10 @@ public static class DisplayInputServer
             }
             catch (OperationCanceledException) { }
             catch (IOException) { }
+            finally
+            {
+                TouchInjector.Release();
+            }
         }
     }
 
@@ -69,8 +74,9 @@ public static class DisplayInputServer
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            float x = root.TryGetProperty("x", out var xp) ? xp.GetSingle() : 0f;
-            float y = root.TryGetProperty("y", out var yp) ? yp.GetSingle() : 0f;
+            if (!root.TryGetProperty("x", out var xp) || !root.TryGetProperty("y", out var yp)) return;
+            float x = xp.GetSingle();
+            float y = yp.GetSingle();
             var action = root.TryGetProperty("action", out var ap) ? ap.GetString() ?? "move" : "move";
             int rotation = root.TryGetProperty("rotation", out var rp) && rp.TryGetInt32(out var r) ? r : 0;
 
@@ -80,25 +86,29 @@ public static class DisplayInputServer
             if (idx >= screens.Length) return;
             var scr = screens[idx];
             var bounds = scr.Bounds;
-            var (px, py) = TouchCoordinateMapper.Map(x, y, bounds.Width, bounds.Height, rotation);
+            var (localX, localY) = TouchCoordinateMapper.Map(x, y, bounds.Width, bounds.Height, rotation);
+
+            var virtualScreen = SystemInformation.VirtualScreen;
+            var virtualX = bounds.X + localX;
+            var virtualY = bounds.Y + localY;
 
             switch (action.ToLowerInvariant())
             {
                 case "down":
-                    TouchInjector.MoveAbsolute(px, py, bounds.Width, bounds.Height);
+                    TouchInjector.MoveAbsolute(virtualX, virtualY, virtualScreen.Width, virtualScreen.Height);
                     TouchInjector.Down();
                     break;
                 case "up":
                     TouchInjector.Up();
                     break;
                 case "move":
-                    TouchInjector.MoveAbsolute(px, py, bounds.Width, bounds.Height);
+                    TouchInjector.MoveAbsolute(virtualX, virtualY, virtualScreen.Width, virtualScreen.Height);
                     break;
                 case "tap":
-                    TouchInjector.Tap(px, py, bounds.Width, bounds.Height);
+                    TouchInjector.Tap(virtualX, virtualY, virtualScreen.Width, virtualScreen.Height);
                     break;
                 case "longpress":
-                    TouchInjector.LongPress(px, py, bounds.Width, bounds.Height);
+                    TouchInjector.LongPress(virtualX, virtualY, virtualScreen.Width, virtualScreen.Height);
                     break;
                 case "scroll":
                     int delta = root.TryGetProperty("delta", out var dp) && dp.TryGetInt32(out var d) ? d : 0;

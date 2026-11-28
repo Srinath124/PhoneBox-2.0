@@ -37,6 +37,8 @@ public static class TouchInjector
     public static void Down() => SendMouse(MOUSEEVENTF_LEFTDOWN);
     public static void Up() => SendMouse(MOUSEEVENTF_LEFTUP);
 
+    public static void Release() => SendMouse(MOUSEEVENTF_LEFTUP);
+
     public static void Tap(int x, int y, int w, int h)
     {
         MoveAbsolute(x, y, w, h);
