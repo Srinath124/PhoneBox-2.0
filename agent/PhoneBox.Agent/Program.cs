@@ -149,6 +149,7 @@ AddMonitor<RuleEngine>(builder.Services);
 AddMonitor<ChargeGuard>(builder.Services);
 // the phone's microphone into a virtual cable (off by default)
 AddMonitor<PhoneMic>(builder.Services);
+AddMonitor<DisplayStreamService>(builder.Services);
 builder.Services.AddHostedService<Tray>();
 
 var app = builder.Build();
@@ -257,7 +258,7 @@ app.Use((ctx, next) =>
 var timings = new RequestTimings();
 app.Use(async (ctx, next) =>
 {
-    if (!ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/api/stream") || ctx.Request.Path == "/api/bridge/stream") { await next(ctx); return; }
+    if (!ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/api/stream") || ctx.Request.Path == "/api/bridge/stream" || ctx.Request.Path.StartsWithSegments("/api/display/stream") || ctx.Request.Path.StartsWithSegments("/api/display/touch")) { await next(ctx); return; }
     var started = System.Diagnostics.Stopwatch.GetTimestamp();
     try { await next(ctx); }
     finally
@@ -284,6 +285,30 @@ app.UseRouting();
 app.Use(gate.InvokeAsync);
 
 app.Map("/api/trackpad", TrackpadHandler.HandleEndpoint);
+
+// ---------------------------------------------------------------- secondary display (USB extended Windows monitor)
+app.MapGet("/api/display/info", (DisplayStreamService display) => Results.Json(display.Snapshot()));
+app.MapGet("/api/display/stream", async (HttpContext ctx, bool? test, DisplayStreamService display, IHostApplicationLifetime life) =>
+{
+    using var linked = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, life.ApplicationStopping);
+    await display.StreamHttpAsync(ctx, test == true, linked.Token);
+});
+app.Map("/api/display/touch", (HttpContext ctx, DisplayStreamService display, ConfigStore cfg, ILogger<Program> log) =>
+    DisplayInputHandler.HandleEndpoint(ctx, display, cfg, log));
+app.MapPost("/api/display/enable", (bool? enabled, int? fps, int? quality, string? monitor, ConfigStore cfg, HttpRequest req) =>
+{
+    var c = cfg.Get();
+    if (enabled is { } en) c.SecondaryDisplay.Enabled = en;
+    if (fps is { } f) c.SecondaryDisplay.TargetFps = Math.Clamp(f, 1, 60);
+    if (quality is { } q) c.SecondaryDisplay.JpegQuality = Math.Clamp(q, 20, 95);
+    if (monitor is not null) c.SecondaryDisplay.MonitorDeviceName = monitor.Trim();
+    lock (IconCommit)
+    {
+        var err = cfg.Save(JsonSerializer.Serialize(c, ConfigStore.WriteOpts));
+        if (err is not null) return Results.BadRequest(new { error = err });
+    }
+    return Results.Json(new { ok = true, enabled = c.SecondaryDisplay.Enabled, fps = c.SecondaryDisplay.TargetFps, quality = c.SecondaryDisplay.JpegQuality });
+});
 
 // ---------------------------------------------------------------- Wi-Fi pairing (local / USB only)
 // The phone calls this through the USB tunnel and stores everything it needs to connect over Wi-Fi.

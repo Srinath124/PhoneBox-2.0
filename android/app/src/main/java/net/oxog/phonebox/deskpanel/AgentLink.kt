@@ -310,6 +310,27 @@ class AgentLink(private val context: Context) {
         null
     }
 
+    internal fun usbPinOrNull(): String? = UsbKey.pin(context)
+    internal fun usbAuthToken(): String = UsbKey.get(context)
+
+    /** A pinned HTTPS connection over the ADB reverse USB tunnel for continuous MJPEG streaming. */
+    internal fun usbDisplayConnection(pathAndQuery: String): HttpsURLConnection? {
+        val pin = UsbKey.pin(context) ?: return null
+        return try {
+            val f = usbFactory?.takeIf { it.first == pin }?.second ?: pinnedFactory(pin).also { usbFactory = pin to it }
+            (URL("$USB_BASE$pathAndQuery").openConnection() as HttpsURLConnection).apply {
+                sslSocketFactory = f
+                hostnameVerifier = PINNED_HOSTNAME_VERIFIER
+                setRequestProperty("Authorization", "Bearer ${UsbKey.get(context)}")
+                setRequestProperty("X-PhoneBox-App", appVersion)
+                setRequestProperty("X-PhoneBox-Device", deviceId)
+                setRequestProperty("X-PhoneBox-Model", deviceModel)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** A USB request: TLS pinned to the agent's certificate, then the key. Without a pin yet, USB is not used at all. */
     private fun usbConnection(pathAndQuery: String, pin: String? = UsbKey.pin(context)): HttpURLConnection {
         if (pin == null) throw java.io.IOException("no USB pin yet")

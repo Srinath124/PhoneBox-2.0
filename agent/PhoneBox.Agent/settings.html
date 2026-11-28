@@ -741,6 +741,39 @@ nav a.on::before { color: var(--accent); }
         <p class="hint" style="margin:6px 0 0" data-i18n="s.phoneMic.muteNote">Mute only silences the mic on this computer; while the phone mic is on, the phone keeps recording. Turn it off to stop recording.</p>
       </div>
 
+      <div class="card" id="secondaryDisplayCard">
+        <h3>Secondary display</h3>
+        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="secondaryDisplay.enabled" aria-labelledby="secDisplayEnabledLabel"><span></span></label> <span id="secDisplayEnabledLabel">Use phone over USB as an extended Windows monitor</span></div>
+        <div class="grid2" style="margin-bottom:8px">
+          <div class="field"><label>Target frame rate</label>
+            <select data-bind="secondaryDisplay.targetFps" data-type="num">
+              <option value="15">15 FPS</option>
+              <option value="20">20 FPS</option>
+              <option value="30">30 FPS</option>
+            </select>
+          </div>
+          <div class="field"><label>JPEG quality</label>
+            <select data-bind="secondaryDisplay.jpegQuality" data-type="num">
+              <option value="55">55 (low latency)</option>
+              <option value="70">70 (balanced)</option>
+              <option value="85">85 (sharp)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid2" style="margin-bottom:8px">
+          <div class="field"><label>Virtual / secondary monitor</label>
+            <select id="secDisplayMonitor" data-bind="secondaryDisplay.monitorDeviceName">
+              <option value="">Auto-detect virtual/secondary monitor</option>
+            </select>
+          </div>
+          <div class="field"><label>Diagnostics &amp; stream test</label>
+            <div class="row"><button class="btn sm" id="secDisplayToggle" type="button">Start / Stop</button><a class="btn sm" href="/api/display/stream?test=1" target="_blank" rel="noopener">Preview test stream</a></div>
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:6px"><span class="hint" id="secondaryDisplayState">Checking secondary display…</span></div>
+        <p class="hint" style="margin:0">Requires a virtual display driver (such as Virtual Display Driver / IddCx) extending the Windows desktop onto a separate monitor in Windows Settings › System › Display. Never mirrors your primary screen. More options: Advanced › JSON (secondaryDisplay).</p>
+      </div>
+
       <div class="card">
         <h3 data-i18n="s.night.title">Night mode</h3>
         <div class="row" style="margin-bottom:12px"><label class="switch"><input type="checkbox" data-bind="night.enabled"><span></span></label> <span data-i18n="s.night.enable">Dim the screen at night and show only the clock</span></div>
@@ -2682,6 +2715,50 @@ $('phoneMicMute').onclick = async () => {
 };
 setInterval(renderPhoneMicState, 2000);
 
+async function renderSecondaryDisplayState() {
+  if (document.hidden || !$('secondaryDisplayState')) return;
+  try {
+    const d = await (await fetch('/api/display/info', { cache: 'no-store' })).json();
+    const parts = [];
+    if (d.status === 'streaming') parts.push(`Streaming ${d.deviceName || ''} (${d.width}×${d.height})`);
+    else if (d.status === 'ready') parts.push(`Ready: ${d.deviceName || ''} (${d.width}×${d.height})`);
+    else if (d.status === 'no_display') parts.push('No secondary/virtual monitor active');
+    else if (d.status === 'test') parts.push(`Diagnostic test stream (${d.width}×${d.height})`);
+    else parts.push(d.status === 'disabled' ? 'Disabled' : String(d.status || 'unknown'));
+    if (d.fps > 0) parts.push(`${d.fps} FPS`, `${d.latencyMs} ms`);
+    if (d.subscribers > 0) parts.push(`${d.subscribers} viewer${d.subscribers === 1 ? '' : 's'}`);
+    if (d.error && d.status !== 'streaming') parts.push(d.error);
+    $('secondaryDisplayState').textContent = parts.join(' · ');
+
+    const monSel = $('secDisplayMonitor');
+    if (monSel && Array.isArray(d.monitors)) {
+      const wanted = cfg.secondaryDisplay?.monitorDeviceName || '';
+      const opts = [['', 'Auto-detect virtual/secondary monitor']];
+      for (const m of d.monitors) {
+        if (m.isPrimary) continue;
+        opts.push([m.deviceName, `${m.deviceName} · ${m.width}×${m.height} (${m.adapterName || (m.isVirtual ? 'Virtual' : 'Secondary')})`]);
+      }
+      if (wanted && !opts.some(([v]) => v === wanted)) opts.push([wanted, `${wanted} (not active)`]);
+      const sig = JSON.stringify(opts);
+      if (monSel.dataset.sig !== sig) {
+        monSel.dataset.sig = sig;
+        monSel.replaceChildren(...opts.map(([v, l]) => h('option', { value: v, selected: v === wanted }, l)));
+      }
+    }
+  } catch (_) { $('secondaryDisplayState').textContent = ''; }
+}
+if ($('secDisplayToggle')) {
+  $('secDisplayToggle').onclick = async () => {
+    const next = !(cfg.secondaryDisplay?.enabled);
+    try {
+      await fetch(`/api/display/enable?enabled=${next}`, { method: 'POST' });
+      await load();
+      renderSecondaryDisplayState();
+    } catch (_) {}
+  };
+}
+setInterval(renderSecondaryDisplayState, 2000);
+
 $('obsTest').onclick = async () => {
   $('obsState').textContent = 'connecting…';
   try {
@@ -3010,7 +3087,7 @@ const RULE_PRESETS = [
 let activeRules = [];
 
 function renderRules() {
-  cfg.rules ??= []; cfg.calendars ??= []; cfg.feeds ??= []; cfg.cameras ??= { ffmpeg: '', sources: [] }; cfg.photos ??= { source: 'folder', folder: '', subfolders: true, immichUrl: '', immichKey: '', immichAlbum: '', immichAlbumName: '' }; cfg.console ??= { profiles: [] }; cfg.phones ??= []; cfg.homeAssistant ??= {}; cfg.obs ??= { enabled: false, url: 'ws://127.0.0.1:4455' }; cfg.phoneMic ??= { enabled: false, source: 'mic-camcorder', endpoint: 'CABLE Input', latencyMs: 50, maxBufferMs: 150, gain: 1, serverPath: null, startMuted: false }; cfg.discord ??= { enabled: false }; cfg.steam ??= { enabled: false };
+  cfg.rules ??= []; cfg.calendars ??= []; cfg.feeds ??= []; cfg.cameras ??= { ffmpeg: '', sources: [] }; cfg.photos ??= { source: 'folder', folder: '', subfolders: true, immichUrl: '', immichKey: '', immichAlbum: '', immichAlbumName: '' }; cfg.console ??= { profiles: [] }; cfg.phones ??= []; cfg.homeAssistant ??= {}; cfg.obs ??= { enabled: false, url: 'ws://127.0.0.1:4455' }; cfg.phoneMic ??= { enabled: false, source: 'mic-camcorder', endpoint: 'CABLE Input', latencyMs: 50, maxBufferMs: 150, gain: 1, serverPath: null, startMuted: false }; cfg.secondaryDisplay ??= { enabled: false, targetFps: 20, jpegQuality: 70, monitorDeviceName: '', testWidth: 720, testHeight: 1280 }; cfg.discord ??= { enabled: false }; cfg.steam ??= { enabled: false };
   $('rulePresets').replaceChildren(...RULE_PRESETS.map(([label, make]) => h('button', { class: 'btn', onclick: () => {
     cfg.rules.push({ id: '', enabled: true, ...make() });
     renderRules(); changed();
@@ -4067,6 +4144,7 @@ async function loadInfo() {
     lhmStatus.dataset.i18n = lhmKey;
     if (lhmStatus.textContent !== lhmText) lhmStatus.textContent = lhmText;
     if ($('phoneMicCard')) { $('phoneMicCard').hidden = osName !== 'windows'; if (osName === 'windows') renderPhoneMicState(); }
+    if ($('secondaryDisplayCard')) { $('secondaryDisplayCard').hidden = osName !== 'windows'; if (osName === 'windows') renderSecondaryDisplayState(); }
     $('followComputerLockOption').style.display = osName === 'macos' ? '' : 'none';
     $('bridgeCard').style.display = osName === 'macos' ? '' : 'none';
     $('bridgeRefused').hidden = !(osName === 'macos' && i.bridgeRefused);
