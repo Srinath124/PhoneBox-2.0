@@ -77,6 +77,8 @@ public sealed class AgentConfig
     public MqttConfig Mqtt { get; set; } = new();
     /// <summary>The phone's microphone, played into a virtual audio cable (Windows; off by default).</summary>
     public PhoneMicConfig PhoneMic { get; set; } = new();
+    /// <summary>Genuine extended secondary Windows monitor streaming over USB (off by default).</summary>
+    public SecondaryDisplayConfig SecondaryDisplay { get; set; } = new();
 
     /// <summary>The pages a phone shows: its own selection (Settings › Phones), or all of them.</summary>
     public IEnumerable<PageConfig> PagesFor(string? deviceId)
@@ -147,6 +149,7 @@ public sealed class AgentConfig
         // Sent only while a page this phone shows has such a widget; with a .local name, its IP addresses to try too (HaAddress).
         homeAssistant = PagesFor(deviceId).SelectMany(p => p.Widgets ?? []).SelectMany(w => new[] { w }.Concat(StackWidgets.Children(w)
             .Select(c => new WidgetConfig { Type = c.Type }))).Any(w => w.Type == "hadash") ? new { url = HaAddress.ForPhone(HomeAssistant.Url), alternatives = HaAddress.Alternatives(HaAddress.ForPhone(HomeAssistant.Url)) } : null,
+        secondaryDisplay = new { SecondaryDisplay.Enabled, SecondaryDisplay.TargetFps, SecondaryDisplay.JpegQuality, supported = OperatingSystem.IsWindows() },
     };
 
 
@@ -1115,6 +1118,13 @@ public sealed partial class ConfigStore(string path)
         mic.MaxBufferMs = Math.Clamp(mic.MaxBufferMs, mic.LatencyMs + 20, 900);
         mic.Gain = double.IsFinite(mic.Gain) ? Math.Clamp(mic.Gain, 0, 8) : 1;
         mic.ServerPath = string.IsNullOrWhiteSpace(mic.ServerPath) ? null : mic.ServerPath.Trim();
+        c.SecondaryDisplay ??= new();
+        c.SecondaryDisplay.TargetFps = Math.Clamp(c.SecondaryDisplay.TargetFps, 1, 60);
+        c.SecondaryDisplay.JpegQuality = Math.Clamp(c.SecondaryDisplay.JpegQuality, 20, 95);
+        c.SecondaryDisplay.TestWidth = Math.Clamp(c.SecondaryDisplay.TestWidth, 320, 1920);
+        c.SecondaryDisplay.TestHeight = Math.Clamp(c.SecondaryDisplay.TestHeight, 320, 1920);
+        c.SecondaryDisplay.MonitorDeviceName = string.IsNullOrWhiteSpace(c.SecondaryDisplay.MonitorDeviceName)
+            ? "" : c.SecondaryDisplay.MonitorDeviceName.Trim();
         c.Discord ??= new();
         c.Discord.ClientId = string.IsNullOrWhiteSpace(c.Discord.ClientId) ? null : c.Discord.ClientId.Trim();
         c.Discord.ClientSecret = string.IsNullOrWhiteSpace(c.Discord.ClientSecret) ? null : c.Discord.ClientSecret.Trim();
@@ -1520,6 +1530,16 @@ public sealed class CodexBarConfig
     public int RotateInterval { get; set; } = 8;
     /// <summary>Opt-in: poll live Codex quotas through the local Codex CLI app-server (off by default).</summary>
     public bool CodexLiveQuota { get; set; }
+}
+
+public sealed class SecondaryDisplayConfig
+{
+    public bool Enabled { get; set; }
+    public int TargetFps { get; set; } = 20;
+    public int JpegQuality { get; set; } = 70;
+    public string MonitorDeviceName { get; set; } = "";
+    public int TestWidth { get; set; } = 720;
+    public int TestHeight { get; set; } = 1280;
 }
 
 /// <summary>

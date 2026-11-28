@@ -1017,6 +1017,14 @@ class MainActivity : Activity(), SensorEventListener {
             runOnUiThread { startActivity(Intent(this@MainActivity, DesktopDisplayActivity::class.java)) }
         }
 
+        /** Launches the full-screen Windows secondary display view over USB ADB. */
+        @JavascriptInterface
+        fun launchDisplayMode(key: String) {
+            if (!ok(key)) return
+            runOnUiThread { SecondaryDisplayActivity.launch(this@MainActivity) }
+        }
+        }
+
         /**
          * Screen pinning (lock task without a device owner): Home and Recents stay on the panel until it is unpinned
          * (Back + Overview held together, or turning the setting off). Android asks once to confirm.
