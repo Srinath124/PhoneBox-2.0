@@ -932,6 +932,13 @@ class MainActivity : Activity(), SensorEventListener {
             runOnUiThread { startActivity(Intent(this@MainActivity, BridgeActivity::class.java)) }
         }
 
+        /** Opens the Desktop Display mode for the secondary-display feature. */
+        @JavascriptInterface
+        fun openDesktopDisplay(key: String) {
+            if (!ok(key)) return
+            runOnUiThread { startActivity(Intent(this@MainActivity, DesktopDisplayActivity::class.java)) }
+        }
+
         /**
          * Screen pinning (lock task without a device owner): Home and Recents stay on the panel until it is unpinned
          * (Back + Overview held together, or turning the setting off). Android asks once to confirm.
