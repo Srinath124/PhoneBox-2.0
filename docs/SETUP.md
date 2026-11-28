@@ -28,7 +28,8 @@ Setup installs the [latest release](https://github.com/ersinkoc/phonebox/release
    No .NET to install: the agent is one self-contained program.
 3. **Installs adb if it is missing**, after asking. adb is the USB link to the phone. Setup gets it from winget, Homebrew or
    your distribution (apt, dnf, pacman, zypper), or from Google's download as a fallback.
-4. **Offers optional helpers** for more widgets. On Linux: `playerctl` for Now Playing, `pactl` for volume, and `xprintidle`.
+4. **Offers optional helpers** for more widgets. On Linux: `playerctl` for Now Playing, `pactl` for volume and the Control
+   Deck's audio widgets (package `pulseaudio-utils` on Debian, Ubuntu and Fedora, `libpulse` on Arch), and `xprintidle`.
    On macOS: `nowplaying-cli`.
 5. **Installs the agent for your user only**:
 
@@ -83,6 +84,15 @@ curl -fsSL https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.sh | b
   Windows SmartScreen or an antivirus may warn about a new, unsigned program, and some antivirus engines have flagged
   it ([#69](https://github.com/ersinkoc/phonebox/issues/69)). Setup only installs a file that matches the release
   checksum. If your antivirus removes `PhoneBoxAgent.exe`, setup says so; restore it from quarantine or report it.
+- **"This script contains malicious content and has been blocked by your antivirus software"**
+  (`ScriptContainedMaliciousContent`) when you paste the `irm … | iex` line: Microsoft Defender scans a script that is
+  run straight from the internet and sometimes flags the setup script's own download-and-check code as suspicious
+  ([#789](https://github.com/ersinkoc/phonebox/issues/789)). Nothing was installed. Use the Windows installer
+  (`PhoneBox-<version>-win-x64-setup.exe`) or the agent zip from the
+  [latest release](https://github.com/ersinkoc/phonebox/releases/latest) instead; both are listed with their SHA-256
+  in `SHA256SUMS-<version>.txt`. These don't install adb, which the USB connection and installing the phone app over
+  the cable need: run `winget install Google.PlatformTools` (the agent finds it), or install the APK from the release
+  and pair the phone over Wi-Fi instead.
 - **Smart App Control** (Windows 11) blocks programs that are neither signed nor known to Microsoft. The agent is
   not code-signed yet (signing through SignPath Foundation waits for its release certificate, [#56](https://github.com/ersinkoc/phonebox/issues/56)),
   so with Smart App Control on, Windows refuses to start it: "An Application Control policy has blocked this file"
@@ -174,6 +184,8 @@ The settings are at <http://127.0.0.1:8765>, on Windows also from the tray icon.
   scoop install main/adb phonebox/phonebox
   ```
 
+- **Linux in a container on a QNAP NAS**: [QNAP.md](QNAP.md) runs the agent in Container Station, for a panel that
+  stays on without the computer, paired over Wi-Fi.
 - **winget**: a package (`ersinkoc.PhoneBox`) is prepared in [`packaging/winget`](../packaging/winget) for
   winget-pkgs. Once it is accepted, `winget install ersinkoc.PhoneBox` will install it.
 - **Windows x64 installer**: `PhoneBox-<version>-win-x64-setup.exe` on the release installs for the current user (no
@@ -242,6 +254,7 @@ already off, turn *Stay awake* back on in the phone's Developer options, or run
 | GPU load, VRAM, temperature | Any vendor (Windows GPU counters); NVIDIA adds power, fan and clocks (`nvidia-smi`), AMD / Intel add them with LibreHardwareMonitor | NVIDIA (`nvidia-smi`), AMD (`amdgpu` sysfs), Intel (`i915` / `xe`: load and clock) | Apple silicon (`ioreg`) |
 | Now playing + controls | ✓ (apps in Windows' media controls) | ✓ (MPRIS via `playerctl`) | System media, including browser video, with `nowplaying-cli`; Spotify and Music fallback |
 | Volume | ✓ | ✓ (`wpctl` / `pactl`) | ✓ |
+| Control Deck: audio devices, microphone, per-app volume | ✓ | ✓ (`pactl`) | — (system output only) |
 | Processes, end one / all | ✓ | ✓ (your own) | ✓ (your own) |
 | App icons | ✓ | ✓ (icon theme) | ✓ (app bundles) |
 | Shortcuts, lock, screen off | ✓ | ✓ (`loginctl`, `xset`) | ✓ (`open`, `pmset`) |
@@ -277,6 +290,11 @@ PhoneBox reads LibreHardwareMonitor's sensor list from `http://127.0.0.1:8085/da
    and extra GPU values as your hardware reports them. If the previous port was unavailable, the next reading can take
    up to 30 seconds.
 4. To keep it running: **Options › Start Minimized**, **Minimize To Tray** and **Run On Windows Startup**.
+
+PhoneBox reads NVIDIA cards with `nvidia-smi` as well, one long-running process. If your screens go black for a moment
+while PhoneBox runs (some drivers do that while `nvidia-smi` asks the card), turn off **Read NVIDIA cards with
+nvidia-smi** in the same section: `nvidia-smi` is then never started, and LibreHardwareMonitor, or Windows' own GPU
+counters, supply the GPU readings.
 
 The web server answers on every network the PC is on. If Windows Firewall asks, PhoneBox only needs it on this
 computer, so you can leave the network access unchecked. Menu names are those of recent LibreHardwareMonitor versions

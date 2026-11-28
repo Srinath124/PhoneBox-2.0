@@ -8,7 +8,8 @@ namespace PhoneBox.Agent;
 internal sealed class PortableDeckNative(
     AudioControl audio,
     MediaMonitor media,
-    Func<bool, (string Kind, string Path)?>? findPlayer = null) : IDeckNative
+    Func<bool, (string Kind, string Path)?>? findPlayer = null,
+    PulseDeckAudio? pulse = null) : IDeckNative
 {
     private const long PlayerCacheTtlMs = 15_000;
     private readonly Lock _gate = new();
@@ -16,17 +17,37 @@ internal sealed class PortableDeckNative(
     private (long At, (string Kind, string Path)? Player)? _filePlayerCache;
     private (long At, (string Kind, string Path)? Player)? _streamPlayerCache;
 
-    public DeckAudio Audio() => audio.Snapshot() is { } a ? new(true, null,
-        [new("default", "System output", "output", true, a.Volume, a.Muted, 0, 1, a.CanControl)], [])
+    /// <summary>
+    /// Every device and application stream on Linux (pactl); without that backend (macOS, Linux without pactl) the system
+    /// output's master volume only. Until pactl has answered once it may have no Pulse server to talk to (PipeWire without
+    /// pipewire-pulse), so the system output stays. Once it has, a failed listing is reported unavailable rather than
+    /// falling back to the system output: panic and "Mics off" must not take a list without microphones for the full one.
+    /// </summary>
+    public DeckAudio Audio() => pulse?.Read() is { } listed ? listed
+        : pulse is { HasAnswered: true } ? new(false, "The sound server did not answer (pactl)", [], [])
+        : audio.Snapshot() is { } a ? new(true, null,
+            [new("default", "System output", "output", true, a.Volume, a.Muted, 0, 1, a.CanControl)], [])
         : new(false, "Audio backend is unavailable", [], []);
+    /// <summary>Push-to-talk's restore target: read fresh, not from the listing pactl keeps for a moment, so a mute another
+    /// application made just before the hold is not lost.</summary>
+    public bool? MicrophoneMuted(string id) =>
+        (pulse?.Read(fresh: true) ?? Audio()).Devices.FirstOrDefault(d => d.Id == id && d.Direction == "input")?.Muted;
     public bool Device(string id, int? volume, bool? muted, int? channel = null)
     {
+        // "default" is the synthetic system output only while pactl has not listed anything: a Pulse sink or source can
+        // itself be named "default", and once pactl has answered every id is one of its devices
+        if (pulse is not null && (id != "default" || pulse.Read() is not null || pulse.HasAnswered))
+            return pulse.Device(id, volume, muted, channel);
         if (id != "default" || channel is not null || audio.Current() is not { CanControl: true } current) return false;
         if (volume is { } v && !audio.SetVolume(v)) return false;
         return muted is not { } m || m == current.Muted || audio.ToggleMute();
     }
-    public bool Session(string id, int? volume, bool? muted) => false;
-    public bool DefaultDevice(string id, int? role = null) => false;
+    public bool Session(string id, int? volume, bool? muted) => pulse?.Session(id, volume, muted) ?? false;
+    public bool DefaultDevice(string id, int? role = null) => pulse?.DefaultDevice(id, role) ?? false;
+    /// <summary>With pactl talking to a sound server; pactl without one (PipeWire without pipewire-pulse) can't route.</summary>
+    public bool CanRouteApplications => pulse is not null && (pulse.HasAnswered || pulse.Read() is not null);
+    public int? RouteApplication(string application, string deviceId, CancellationToken ct = default) =>
+        pulse?.Route(application, deviceId, ct);
     public IReadOnlyList<DeckMonitor> Monitors() => [];
     public bool Brightness(string id, int value) => false;
     public IReadOnlyList<DeckItem> PowerPlans() => [];
@@ -58,7 +79,7 @@ internal sealed class PortableDeckNative(
         }
         var player = ResolvePlayer(isStream) ?? throw new NotSupportedException("Install ffplay, mpv, or vlc for audio playback");
         var vol = Math.Clamp(volume, 0, 100);
-        var start = BuildStartInfo(player.Kind, player.Path, file, vol);
+        var start = BuildStartInfo(player.Kind, player.Path, file, vol, OutputSink(device));
 
         lock (_gate)
         {
@@ -134,7 +155,18 @@ internal sealed class PortableDeckNative(
         return null;
     }
 
-    internal static ProcessStartInfo BuildStartInfo(string kind, string executable, string target, int volume)
+    /// <summary>The Pulse sink to play on: the control's output when pactl lists it as an output right now, else null
+    /// (the default output, as before). Windows plays on the chosen device itself.</summary>
+    internal string? OutputSink(string? device) =>
+        // the listing decides, not the name: a Pulse sink may itself be called "default", while the synthetic system
+        // output of the same name exists only when pactl lists nothing (and then Read() is null)
+        pulse is not null && !string.IsNullOrWhiteSpace(device)
+        && pulse.Read()?.Devices.Any(d => d.Id == device && d.Direction == "output") == true ? device : null;
+
+    /// <summary>The player's command line. <paramref name="sink"/> (Linux) picks the output: PULSE_SINK for every
+    /// Pulse client (ffplay through SDL's Pulse driver, VLC's pulse output), and mpv's own --audio-device, which also
+    /// covers its PipeWire output.</summary>
+    internal static ProcessStartInfo BuildStartInfo(string kind, string executable, string target, int volume, string? sink = null)
     {
         var clamped = Math.Clamp(volume, 0, 100);
         var start = new ProcessStartInfo(executable)
@@ -149,10 +181,15 @@ internal sealed class PortableDeckNative(
         string[] args = kind switch
         {
             "ffplay" => ["-nodisp", "-autoexit", "-vn", "-sn", "-loglevel", "error", "-volume", clamped.ToString(CultureInfo.InvariantCulture), "-i", target],
-            "mpv" => ["--no-config", "--no-terminal", "--no-video", "--really-quiet", $"--volume={clamped.ToString(CultureInfo.InvariantCulture)}", "--", target],
+            "mpv" => ["--no-config", "--no-terminal", "--no-video", "--really-quiet", $"--volume={clamped.ToString(CultureInfo.InvariantCulture)}",
+                .. sink is null ? Array.Empty<string>() : ["--audio-device=pulse/" + sink], "--", target],
             "afplay" => ["-v", normalizedVolume, target],
-            _ => ["--intf", "dummy", "--no-one-instance", "--play-and-exit", "--no-video", "--quiet", $"--gain={normalizedVolume}", "--", target],
+            _ => ["--intf", "dummy", "--no-one-instance", "--play-and-exit", "--no-video", "--quiet", $"--gain={normalizedVolume}",
+                .. sink is null ? Array.Empty<string>() : ["--aout=pulse"], "--", target],
         };
+        if (sink is not null && kind != "afplay") start.Environment["PULSE_SINK"] = sink;
+        // SDL's PipeWire driver ignores PULSE_SINK, so ffplay with a chosen output uses SDL's Pulse driver
+        if (sink is not null && kind == "ffplay") start.Environment["SDL_AUDIODRIVER"] = "pulseaudio";
         foreach (var arg in args) start.ArgumentList.Add(arg);
         return start;
     }

@@ -23,6 +23,16 @@ public class ConfigTests
         Assert.False(ConfigStore.PreserveSteamApiKey(proposed, null));
     }
 
+    [Theory]
+    [InlineData("glass", "glass")]
+    [InlineData("Glass", null)]
+    public void GlassAppearanceStyleSurvivesNormalizationAndUnknownSpellingsDoNot(string style, string? expected)
+    {
+        var appearance = new AppearanceConfig { Style = style };
+        appearance.Normalize();
+        Assert.Equal(expected, appearance.Style);
+    }
+
     private static AgentConfig Load(string json)
     {
         var path = Path.Combine(Path.GetTempPath(), $"phonebox-cfg-{Guid.NewGuid():N}.json");
@@ -45,6 +55,18 @@ public class ConfigTests
         Assert.Equal($"http://127.0.0.1:{expectedPort}/data.json", SystemMonitor.LhmDataUrl(config.LibreHardwareMonitorPort));
         var publicConfig = JsonSerializer.SerializeToElement(config.ToPublic(), ConfigStore.WriteOpts);
         Assert.False(publicConfig.TryGetProperty("libreHardwareMonitorPort", out _));
+    }
+
+    [Theory]
+    [InlineData("{}", true)] // older configs keep reading NVIDIA cards as before
+    [InlineData("""{"nvidiaSmi": true}""", true)]
+    [InlineData("""{"nvidiaSmi": false}""", false)]
+    public void NvidiaSmiIsOnUnlessTurnedOffAndStaysOnTheComputer(string json, bool expected)
+    {
+        var config = Load(json);
+        Assert.Equal(expected, config.NvidiaSmi);
+        var publicConfig = JsonSerializer.SerializeToElement(config.ToPublic(), ConfigStore.WriteOpts);
+        Assert.False(publicConfig.TryGetProperty("nvidiaSmi", out _));
     }
 
     [Fact]
@@ -94,6 +116,46 @@ public class ConfigTests
             new { label = "work", dir = Path.Combine(Path.GetTempPath(), "claude-work") },
         } } }));
         Assert.Equal("work", Assert.Single(c.Claude.ExtraCredentialDirs).Label);
+    }
+
+    [Fact(DisplayName = "The llama-swap address becomes an absolute url that keeps its path")]
+    public void LlamaSwapAddressBecomesAnAbsoluteUrlKeepingItsPath()
+    {
+        Assert.Equal("http://localhost:8080", ConfigStore.NormalizeLlamaSwapUrl("localhost:8080"));
+        Assert.Equal("http://127.0.0.1:8080/llama/", ConfigStore.NormalizeLlamaSwapUrl("  127.0.0.1:8080/llama/  "));
+        Assert.Equal("https://h:1/p/", ConfigStore.NormalizeLlamaSwapUrl("https://h:1/p/"));
+        Assert.Equal("", ConfigStore.NormalizeLlamaSwapUrl(""));
+        Assert.Equal("", ConfigStore.NormalizeLlamaSwapUrl(null));
+        Assert.Equal("", ConfigStore.NormalizeLlamaSwapUrl("ftp://router.test:8080/llama"));
+        Assert.Equal("", ConfigStore.NormalizeLlamaSwapUrl("file:///tmp/router"));
+        Assert.Equal("", ConfigStore.NormalizeLlamaSwapUrl("http://"));
+        // and the same address typed without a scheme still counts as configured
+        var c = Load("""{"llamaSwap":{"url":"localhost:8080","refreshSeconds":0}}""");
+        Assert.Equal("http://localhost:8080", c.LlamaSwap.Url);
+        Assert.Equal(10, c.LlamaSwap.RefreshSeconds); // a hand-edited 0 is clamped, not shown as the effective interval
+        // a query or fragment is dropped so the trailing slash lands on the path, not after the query
+        Assert.Equal("http://router.test/llama/", ConfigStore.NormalizeLlamaSwapUrl("http://router.test/llama?view=stats"));
+        Assert.Equal("http://router.test:8080", ConfigStore.NormalizeLlamaSwapUrl("router.test:8080#top"));
+        // a "://" inside the query is not the address's scheme
+        Assert.Equal("http://router.test:8080/llama/", ConfigStore.NormalizeLlamaSwapUrl("router.test:8080/llama?next=https://example.test"));
+    }
+
+    [Theory(DisplayName = "A wrong type in the llama-swap section does not cost the rest of the config")]
+    [InlineData("""{"url":"localhost:8080","refreshSeconds":null}""", "http://localhost:8080", 60)]
+    [InlineData("""{"url":"localhost:8080","refreshSeconds":"30"}""", "http://localhost:8080", 60)]
+    [InlineData("""{"url":"localhost:8080","refreshSeconds":99999999999}""", "http://localhost:8080", 3600)]
+    [InlineData("""{"url":"localhost:8080","refreshSeconds":12.6}""", "http://localhost:8080", 13)]
+    [InlineData("""{"url":42,"refreshSeconds":20}""", "", 20)]
+    [InlineData("""{"url":null}""", "", 60)]
+    [InlineData("null", "", 60)]
+    [InlineData("5", "", 60)]
+    [InlineData("\"http://h:1\"", "", 60)]
+    public void LlamaSwapWrongTypesKeepTheRestOfTheConfig(string section, string url, int refresh)
+    {
+        var c = Load($$"""{ "llamaSwap": {{section}}, "pages": [ { "title": "Kept", "widgets": [ { "type": "clock" } ] } ] }""");
+        Assert.Equal("Kept", Assert.Single(c.Pages).Title); // the saved pages load, not the defaults
+        Assert.Equal(url, c.LlamaSwap.Url);
+        Assert.Equal(refresh, c.LlamaSwap.RefreshSeconds);
     }
 
     [Fact]
@@ -444,6 +506,71 @@ public class ConfigTests
         Assert.Contains("\"T\"", json);
     }
 
+    // The Home Assistant dashboard widget opens the server from the phone: the phone gets the address, only while one of
+    // its pages has such a widget (also inside a Smart Stack), and never the token.
+    [Theory]
+    [InlineData("""{ "type": "hadash", "x": 0, "y": 0, "w": 12, "h": 6 }""", true)]
+    [InlineData("""{ "type": "stack", "x": 0, "y": 0, "w": 6, "h": 3, "options": { "widgets": [ { "id": "a", "type": "hadash" } ] } }""", true)]
+    [InlineData("""{ "type": "ha", "x": 0, "y": 0, "w": 6, "h": 3 }""", false)]
+    public void ThePhoneGetsTheHomeAssistantAddressOnlyForADashboardWidget(string widget, bool sent)
+    {
+        var c = Load($$"""
+        { "homeAssistant": { "url": "http://192.168.1.10:8123", "token": "secret-ha-token" },
+          "pages": [ { "id": "p", "title": "P", "widgets": [ {{widget}} ] } ] }
+        """);
+        var pub = JsonSerializer.SerializeToElement(c.ToPublic(), ConfigStore.WriteOpts);
+        Assert.DoesNotContain("secret-ha-token", pub.GetRawText());
+        var ha = pub.TryGetProperty("homeAssistant", out var x) ? x : default;
+        if (sent) Assert.Equal("http://192.168.1.10:8123", ha.GetProperty("url").GetString());
+        else Assert.True(ha.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined);
+    }
+
+    // Some Android versions cannot find a .local name (mDNS) in a WebView: the phone may also try the addresses the name
+    // has on this computer (after the name itself: this computer may be on another network than the phone).
+    [Theory]
+    [InlineData("http://homeassistant.local:8123", "http://192.168.1.10:8123|http://172.31.0.5:8123")]
+    [InlineData("http://homeassistant.local:8123/", "http://192.168.1.10:8123/|http://172.31.0.5:8123/")]
+    [InlineData("https://HA.local", "https://192.168.1.10|https://172.31.0.5")]
+    [InlineData("http://192.168.1.20:8123", "")]           // an address needs nothing else
+    [InlineData("https://ha.example.com", "")]             // nor does a name in DNS
+    [InlineData("homeassistant.local:8123", "")]           // not a URL
+    public void ALocalNameComesWithTheAddressesItHasHere(string url, string expected) =>
+        Assert.Equal(expected, string.Join('|', HaAddress.Alternatives(url, host => host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ? ["192.168.1.10", "172.31.0.5"] : [])));
+
+    [Fact]
+    public void ALocalNameThatCannotBeFoundHasNoAlternatives() =>
+        Assert.Empty(HaAddress.Alternatives("http://nowhere.local:8123", _ => []));
+
+    // The dashboard widget signs in with Home Assistant's own sign-in: the phone gets the server's address, never the token.
+    [Fact]
+    public void TheDashboardWidgetNeverGetsTheToken()
+    {
+        var c = Load("""
+        { "homeAssistant": { "url": "http://192.168.1.10:8123", "token": "secret-ha-token" },
+          "pages": [ { "id": "p", "title": "P", "widgets": [ { "id": "d", "type": "hadash", "x": 0, "y": 0, "w": 12, "h": 6 } ] } ] }
+        """);
+        var pub = JsonSerializer.Serialize(c.ToPublic());
+        Assert.Contains("192.168.1.10:8123", pub);
+        Assert.DoesNotContain("secret-ha-token", pub);
+    }
+
+    // A user name or password written into the address stays on the computer too.
+    [Theory]
+    [InlineData("http://alice:secret-pass@ha.example.com:8123", "http://ha.example.com:8123")]
+    [InlineData("https://alice@ha.example.com/", "https://ha.example.com")]
+    [InlineData("http://192.168.1.10:8123", "http://192.168.1.10:8123")]
+    [InlineData("ftp://ha.example.com", null)]
+    public void TheDashboardWidgetGetsTheAddressWithoutUserInfo(string url, string? expected)
+    {
+        var c = Load($$"""
+        { "homeAssistant": { "url": "{{url}}" },
+          "pages": [ { "id": "p", "title": "P", "widgets": [ { "id": "d", "type": "hadash", "x": 0, "y": 0, "w": 12, "h": 6 } ] } ] }
+        """);
+        var ha = JsonSerializer.SerializeToElement(c.ToPublic()).GetProperty("homeAssistant");
+        Assert.Equal(expected, ha.GetProperty("url").GetString());
+        Assert.DoesNotContain("alice", ha.ToString());
+    }
+
     [Fact]
     public void ThePhoneLearnsWhichShortcutPicturesAreUploads()
     {
@@ -504,6 +631,7 @@ public class LanTests
     [InlineData("/api/steam/games", false)]
     [InlineData("/api/lyrics", true)]
     [InlineData("/api/lyrics/search", false)]
+    [InlineData("/api/llamaswap", true)]
     [InlineData("/api/push/temperature", true)]
     [InlineData("/api/settings", false)]
     [InlineData("/api/pair", false)]
@@ -832,5 +960,69 @@ public class PageBarConfigTests
             File.Delete(path);
             File.Delete(path + ".bak");
         }
+    }
+}
+
+/// <summary>The shared "Tracked AI services" list (#351) that widgets without their own Providers list follow.</summary>
+public class SharedProvidersConfigTests
+{
+    /// <summary>Saves <paramref name="json"/> through a fresh store and returns what it keeps.</summary>
+    private static AgentConfig SavedConfig(string json)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"phonebox-providers-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, "{}");
+            var store = new ConfigStore(path);
+            Assert.Null(store.Save(json));
+            return store.Get();
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
+        }
+    }
+
+    [Theory]
+    [InlineData("""["claude","bogus","grok"]""", new[] { "claude", "grok" })] // unknown ids are dropped
+    [InlineData("""["codex","codex","claude","codex"]""", new[] { "codex", "claude" })] // duplicates are removed
+    [InlineData("null", new string[0])] // null becomes an empty list
+    [InlineData("[]", new string[0])] // an empty list stays empty
+    [InlineData("""["Claude","GROK"]""", new string[0])] // ids are matched exactly, as the checkboxes save them
+    public void SharedListIsNormalized(string providers, string[] expected)
+    {
+        var cfg = SavedConfig($$$"""{"codexBar":{"providers":{{{providers}}}}}""");
+        Assert.Equal(expected, cfg.CodexBar.Providers);
+    }
+
+    [Theory]
+    // a widget without its own list follows the shared one
+    [InlineData("""{"type":"clock","options":{"status":true}}""", """["claude"]""", false)]
+    [InlineData("""{"type":"clock","options":{"status":true}}""", """["claude","grok"]""", true)]
+    [InlineData("""{"type":"quotas","options":{}}""", """["claude"]""", false)]
+    [InlineData("""{"type":"quotas","options":{}}""", """["grok"]""", true)]
+    // its own list wins
+    [InlineData("""{"type":"clock","options":{"status":true,"providers":["grok"]}}""", """["claude"]""", true)]
+    [InlineData("""{"type":"quotas","options":{"providers":["claude"]}}""", """["grok"]""", false)]
+    // a Smart Stack card follows the same way
+    [InlineData("""{"type":"stack","options":{"widgets":[{"type":"quotas","enabled":true}]}}""", """["claude"]""", false)]
+    [InlineData("""{"type":"stack","options":{"widgets":[{"type":"quotas","enabled":true}]}}""", """["grok"]""", true)]
+    public void WidgetWithoutProvidersFollowsSharedListForGrok(string widget, string shared, bool grok)
+    {
+        var c = SavedConfig($$"""{"codexBar":{"providers":{{shared}}},"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{{widget.Insert(1, "\"id\":\"w\",\"x\":0,\"y\":0,\"w\":6,\"h\":4,")}}]}]}""");
+        Assert.Equal(grok, c.ShowGrokQuota());
+    }
+
+    [Theory]
+    [InlineData("ai")]
+    [InlineData("codexbar")]
+    public void TemplatePagesFollowTheSharedList(string template)
+    {
+        // a page made from a template keeps no Providers list, so its quotas widget follows the shared one
+        var c = SavedConfig($$"""{"codexBar":{"providers":["claude"]},"pages":[{"template":"{{template}}"}]}""");
+        var quotas = Assert.Single(c.Pages[0].Widgets!, w => w.Type == "quotas");
+        Assert.Null(quotas.Opt("providers"));
+        Assert.False(c.ShowGrokQuota());
     }
 }

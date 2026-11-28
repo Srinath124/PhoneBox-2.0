@@ -161,7 +161,20 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
     {
         var system = ReadMacSystemMedia();
         _macSystemMedia = system.Item1 is not null;
-        return _macSystemMedia ? system : ReadMacAppleScript();
+        if (_macSystemMedia) return system;
+        // the fallback only answers while Spotify or Music runs; letting osascript find that out started a process on every
+        // reading, and on macOS each start leaves a WindowServer Mach port behind until the user logs out (#695)
+        return FallbackAppRunning(IsRunning) ? ReadMacAppleScript() : (null, "");
+    }
+
+    /// <summary>Whether an app the AppleScript fallback can read is running (checked in-process, no helper).</summary>
+    internal static bool FallbackAppRunning(Func<string, bool> isRunning) => isRunning("Spotify") || isRunning("Music");
+
+    private static bool IsRunning(string name)
+    {
+        var found = System.Diagnostics.Process.GetProcessesByName(name);
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
     }
 
     internal (MediaSnapshot?, string) ReadMacSystemMedia(string? suppliedJson = null, DateTimeOffset? sampledAt = null)
@@ -414,12 +427,21 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
             end if
             return ""
             """;
-        var line = Sh.Run("osascript", "-e", script)?.Trim();
-        if (string.IsNullOrEmpty(line)) return (null, "");
+        return ParseMacAppleScript(Sh.Run("osascript", "-e", script));
+    }
+
+    /// <summary>
+    /// The script's line: eight tab-separated fields. Only the line break osascript adds is removed, never the tabs: Music's
+    /// last field (its artwork) is always empty, so its line ends in a tab, and trimming that away dropped the reading (#787).
+    /// </summary>
+    internal static (MediaSnapshot?, string) ParseMacAppleScript(string? output)
+    {
+        var line = output?.TrimEnd('\r', '\n');
+        if (string.IsNullOrWhiteSpace(line)) return (null, "");
         var f = line.Split('\t');
         if (f.Length < 8) return (null, "");
-        long Sec(string s) => double.TryParse(s.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? (long)(v * 1000) : 0;
-        return (new MediaSnapshot(f[0], f[2], f[3], f[4], f[1] == "playing", Sec(f[5]), Sec(f[6]), 0, true), f[7]);
+        long Sec(string s) => double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? (long)(v * 1000) : 0;
+        return (new MediaSnapshot(f[0].Trim(), f[2], f[3], f[4], f[1].Trim() == "playing", Sec(f[5]), Sec(f[6]), 0, true), f[7].Trim());
     }
 
     private static HttpClient CreatePublicHttpClient()

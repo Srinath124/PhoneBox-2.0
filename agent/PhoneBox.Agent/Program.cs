@@ -125,6 +125,7 @@ builder.Services.AddSingleton<SpectrumAnalyzer>();
 AddMonitor<SystemMonitor>(builder.Services);
 AddMonitor<MediaMonitor>(builder.Services);
 AddMonitor<QuotaMonitor>(builder.Services);
+AddMonitor<LlamaSwapMonitor>(builder.Services);
 AddMonitor<ProcessMonitor>(builder.Services);
 AddMonitor<SessionMonitor>(builder.Services);
 AddMonitor<OpenCodeApprovals>(builder.Services);
@@ -144,7 +145,12 @@ AddMonitor<DockerMonitor>(builder.Services);
 AddMonitor<ObsMonitor>(builder.Services);
 AddMonitor<DiscordMonitor>(builder.Services);
 AddMonitor<SteamMonitor>(builder.Services);
+AddMonitor<MqttConnection>(builder.Services);
 builder.Services.AddSingleton<SteamLibrary>();
+// covers from the Steam store for the games found outside Steam: asked only while a widget's option is on (checked per request)
+builder.Services.AddSingleton(sp => new GameCovers(sp.GetRequiredService<ILogger<GameCovers>>(),
+    wanted: () => GameCovers.WantedBy(sp.GetRequiredService<ConfigStore>().Get())));
+builder.Services.AddSingleton<OtherGames>();
 builder.Services.AddSingleton(sp => new LyricsService(sp.GetRequiredService<ConfigStore>(), sp.GetRequiredService<ILogger<LyricsService>>()));
 AddMonitor<BatteryMonitor>(builder.Services);
 AddMonitor<RuleEngine>(builder.Services);
@@ -401,7 +407,7 @@ app.MapGet("/favicon.ico", () => AppPaths.Resource("phonebox.ico") is { } s ? Re
 app.MapGet("/api/settings", (HttpRequest req, ConfigStore cfg, HttpResponse res) =>
 {
     var config = cfg.Get();
-    var json = JsonSerializer.Serialize(config, ConfigStore.WriteOpts);
+    var settings = JsonSerializer.SerializeToNode(config, ConfigStore.WriteOpts)!.AsObject();
     // Only a same-origin browser fetch from the desktop settings page gets credentials. The phone's native USB proxy
     // does not send Fetch Metadata headers; redact for every other request on the local port, including callers that
     // omit the phone headers or try to supply them themselves.
@@ -409,14 +415,11 @@ app.MapGet("/api/settings", (HttpRequest req, ConfigStore cfg, HttpResponse res)
         && req.Headers["Sec-Fetch-Site"] == "same-origin"
         && req.Headers["Sec-Fetch-Mode"] == "cors"
         && req.Headers["Sec-Fetch-Dest"] == "empty";
-    if (req.HttpContext.Connection.LocalPort == Port && !desktopSettingsFetch)
-    {
-        var publicConfig = JsonSerializer.SerializeToNode(config, ConfigStore.WriteOpts)?.AsObject();
-        if (publicConfig?["steam"] is JsonObject steam) steam.Remove("apiKey");
-        json = publicConfig?.ToJsonString(ConfigStore.WriteOpts) ?? json;
-    }
+    if (req.HttpContext.Connection.LocalPort == Port && !desktopSettingsFetch && settings["steam"] is JsonObject steam) steam.Remove("apiKey");
+    // the MQTT password is write-only for everyone, the desktop settings page included: it gets "passwordSet" instead
+    MqttConfig.Redact(settings);
     res.Headers["X-Config-Version"] = cfg.Version.ToString();
-    return Results.Text(json, "application/json; charset=utf-8");
+    return Results.Text(settings.ToJsonString(ConfigStore.WriteOpts), "application/json; charset=utf-8");
 });
 
 app.MapPut("/api/settings", async (HttpRequest req, ConfigStore cfg, ControlDeck deck, PhotoFrame photos, CameraFeeds cameras, ShortcutIconUploads icons, ILogger<Program> log, CancellationToken ct) =>
@@ -435,6 +438,9 @@ app.MapPut("/api/settings", async (HttpRequest req, ConfigStore cfg, ControlDeck
     // /api/settings redacts Steam's key for callers that are not the same-origin desktop page.
     // Keep the configured secret if that redacted (or older) client sends it back as missing/null.
     if (ConfigStore.PreserveSteamApiKey(proposed, cfg.Get().Steam.ApiKey))
+        body = JsonSerializer.Serialize(proposed, ConfigStore.WriteOpts);
+    // the page never has the MQTT password: a save without one keeps it, an empty one removes it
+    if (MqttConfig.KeepPassword(proposed, cfg.Get().Mqtt))
         body = JsonSerializer.Serialize(proposed, ConfigStore.WriteOpts);
     if (proposed?.Steam is { } steam)
     {
@@ -708,9 +714,18 @@ app.MapGet("/api/network/adapters", (ConfigStore cfg) => Results.Json(SystemMoni
 
 // Settings › widget › Home Assistant entities: the picker's list (local only, not on the Wi-Fi allow-list)
 app.MapGet("/api/ha/entities", async (HomeAssistant ha) => Results.Json(await ha.ListEntitiesAsync()));
+// Settings › widget › Home Assistant dashboard: the dashboards and views to pick from (local only, like the entities)
+app.MapGet("/api/ha/dashboards", async (HomeAssistant ha) => Results.Json(await ha.ListDashboardsAsync()));
 // Settings › General › Home Assistant › Test (local only)
 app.MapPost("/api/ha/test", async (HomeAssistantConfig body) =>
     Results.Json(new { result = await HomeAssistant.TestAsync(body.Url ?? "", body.Token ?? "") }));
+
+// MQTT (Settings › General › MQTT): the connection's state, and a one-off test with the settings on the page. Both are
+// local only (not on the Wi-Fi allow-list in Lan.cs): no phone widget reads the state yet. Neither answers with the broker's
+// address, the user name, the password or an error's text, only a fixed kind of error.
+app.MapGet("/api/mqtt/status", (MqttConnection mqtt) => Results.Json(mqtt.Status));
+app.MapPost("/api/mqtt/test", async (MqttConfig body, ConfigStore cfg, CancellationToken ct) =>
+    Results.Json(await MqttConnection.TestAsync(MqttConfig.ForTest(body, cfg.Get().Mqtt), ct)));
 
 // Settings › General › Photo frame › Immich › Load albums (local only: not on the Wi-Fi allow-list). The key in the body
 // is used for this request only; the saved one stands in when the address is unchanged and the field was left empty.
@@ -809,13 +824,27 @@ app.MapGet("/api/steam/avatar", async (string id, SteamMonitor steam, Cancellati
 
 // Steam library from Steam's own files on this computer (no API key, no account): installed games, covers, the game
 // being played. Nothing is read while no Steam library widget is on an enabled page.
-app.MapGet("/api/steam/library", (SteamLibrary library) => Results.Json(library.View()));
+// "others": the games found on this computer outside Steam (OtherGames).
+app.MapGet("/api/steam/library", (SteamLibrary library, OtherGames others) =>
+{
+    var v = library.View();
+    return Results.Json(new { v.Enabled, v.Found, v.Error, v.Running, v.Games, Others = others.List() });
+});
 // The installed games (id and name) for the widget's favorites picker in settings. Not in Lan.cs: the computer only.
-app.MapGet("/api/steam/games", (SteamLibrary library) => Results.Json(library.Installed()));
+app.MapGet("/api/steam/games", (SteamLibrary library, OtherGames others) =>
+    Results.Json(library.Installed().Concat(others.List().Select(g => new SteamPick(g.Id, g.Name)))));
 // A cover from Steam's appcache/librarycache, for an installed app id only (SteamLibrary.FindCover checks the path).
 // The id goes in the query string: the Android app lets image requests through by exact path (READ_ONLY_IMAGES).
-app.MapGet("/api/steam/cover", (string? id, SteamLibrary library, HttpResponse res) =>
+app.MapGet("/api/steam/cover", (string? id, SteamLibrary library, OtherGames others, HttpResponse res) =>
 {
+    // a game found outside Steam ("x:…"): its store art, or its program's own icon
+    if (id?.StartsWith("x:", StringComparison.Ordinal) == true)
+    {
+        if (others.Cover(id) is not { } pic) return Results.NotFound();
+        // short: the store art replaces the icon once it is fetched
+        res.Headers.CacheControl = pic.Type == "image/png" ? "private, max-age=300" : "private, max-age=86400";
+        return Results.File(pic.Bytes, pic.Type);
+    }
     if (library.CoverPath(id) is not { } path) return Results.NotFound();
     byte[] bytes;
     try { bytes = File.ReadAllBytes(path); } catch { return Results.NotFound(); }
@@ -825,8 +854,12 @@ app.MapGet("/api/steam/cover", (string? id, SteamLibrary library, HttpResponse r
 });
 // Starts an installed game through Steam (steam://rungameid/<id>) for the asking widget ("widget=pageId/widgetId"),
 // only with that widget's "Let the phone start games" on (off by default), like the App console and Dictation.
-app.MapPost("/api/steam/launch", (string? id, string? widget, HttpRequest req, SteamLibrary library) =>
-    library.Launch(req.Headers["X-PhoneBox-Device"].ToString(), widget, id) is { } refused
+// A game found outside Steam ("x:…") starts by its launcher or its program, only with that widget's own "Let the phone
+// start the games found outside Steam" on as well (off by default, on top of the Steam option); OtherGames.Launch checks both.
+app.MapPost("/api/steam/launch", (string? id, string? widget, HttpRequest req, SteamLibrary library, OtherGames others) =>
+    (id?.StartsWith("x:", StringComparison.Ordinal) == true
+        ? others.Launch(req.Headers["X-PhoneBox-Device"].ToString(), widget, id)
+        : library.Launch(req.Headers["X-PhoneBox-Device"].ToString(), widget, id)) is { } refused
         ? Results.BadRequest(new { error = refused.Error, code = refused.Code })
         : Results.Ok(new { ok = true }));
 // Synced lyrics of the track playing now, from LRCLIB, for the asking widget ("widget=pageId/widgetId"): only when that
@@ -940,7 +973,7 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
             {
                 if (tick++ % 2 == 0)
                 {
-                    var work = WorkFeed.Build(sessions, gh);
+                    var work = WorkFeed.Build(sessions, gh, configStore.Get().WorkBuddy, WorkBuddyHook.InstalledCached());
                     var json = JsonSerializer.Serialize(work, opts);
                     if (json != lastWork) { lastWork = json; await Send("work", work); }
                 }
@@ -1053,12 +1086,19 @@ app.MapPost(WorkBuddyHook.Endpoint, async (HttpRequest req, ConfigStore cfg, App
     var output = await ClaudeHook.HandleWorkBuddyAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
     return output is null ? Results.Text("") : Results.Json(output);
 });
+// The phone-safe facts (installed flag, approval switch) reach the phone inside the "work"
+// feed instead: this read would need the settings path in it (the local page names the file),
+// and that path carries the user's home folder — it never goes out, so the endpoint stays local.
 app.MapGet("/api/workbuddy/hook", () => Results.Json(new { installed = WorkBuddyHook.Installed(), path = WorkBuddyHook.SettingsPath }));
 app.MapPost("/api/workbuddy/hook", (ConfigStore cfg) => WorkBuddyHook.Configure(true, Port, cfg.Get().WorkBuddy.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
 app.MapDelete("/api/workbuddy/hook", (ConfigStore cfg) => WorkBuddyHook.Configure(false, Port, cfg.Get().WorkBuddy.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
 
 // Permission prompts waiting for the phone (posted by an AI coding agent hook).
-app.MapGet("/api/approvals", (ApprovalStore a) => Results.Json(new { items = a.Snapshot() }));
+// now is this agent's clock in epoch ms: the phone's countdown and lock check compare the
+// cards' expiresAt against the agent's now (via its own clock plus the offset), so a phone
+// whose clock drifts neither locks a card early nor rings one back after it is gone.
+app.MapGet("/api/approvals", (ApprovalStore a) =>
+    Results.Json(new { items = a.Snapshot(), now = a.AgentNow() }));
 app.MapPost("/api/approvals/{id}", (string id, string decision, string? value, ApprovalStore a) =>
     a.Decide(id, decision, value) ? Results.Ok() : Results.NotFound());
 
@@ -1189,8 +1229,36 @@ app.MapPost("/api/volume", (int? level, string? op, AudioControl audio) =>
 });
 
 app.MapGet("/api/quotas", (QuotaMonitor q) => Results.Json(new { providers = q.Snapshot(), overview = q.Overview() }));
+app.MapGet("/api/llamaswap", (LlamaSwapMonitor m) =>
+{
+    // the snapshot is taken on the refresh timer, but the in-flight list and its elapsed times come straight from
+    // the event stream, so the phone reads them fresh on every poll. Both come from one router (ReadForPhone), and
+    // an offline snapshot carries no live rows. Only what the widget shows leaves the machine: per request the id,
+    // the model and how long it has been running - never the path or the byte count.
+    var (s, inflight) = m.ReadForPhone();
+    // A null snapshot means either no address, or an address whose first refresh has not finished yet: report
+    // which, so the widget can say "set the address" (not "offline") or "loading" (not "set the address").
+    if (s is null) return Results.Json(new { connected = false, configured = m.HasAddress, error = (string?)null });
+    // the projection is one static method with a test of its own: the same list serialized any other way would
+    // also send the request path and the response byte count, which is what must never leave the machine
+    var view = LlamaSwapMonitor.InflightView(inflight);
+    return Results.Json(new
+    {
+        connected = s.Connected,
+        error = s.Error,
+        version = s.Version,
+        loadedModels = s.LoadedModels,
+        genTps = s.GenTps,
+        todayRequests = s.TodayRequests,
+        todayInputTokens = s.TodayInputTokens,
+        todayOutputTokens = s.TodayOutputTokens,
+        lastRequestAt = s.LastRequestAt,
+        inflight = inflight.Count,
+        inflightRequests = view
+    });
+});
 
-app.MapGet("/api/work", (SessionMonitor s, GitHubMonitor gh) => Results.Json(WorkFeed.Build(s, gh)));
+app.MapGet("/api/work", (SessionMonitor s, GitHubMonitor gh, ConfigStore cfg) => Results.Json(WorkFeed.Build(s, gh, cfg.Get().WorkBuddy, WorkBuddyHook.InstalledCached())));
 
 app.MapGet("/api/proxy", (string? url, CancellationToken ct) => WidgetFeedProxy.FetchAsync(url, ct));
 
@@ -1230,8 +1298,9 @@ app.MapPost("/api/procs/kill", (string? name, int? pid, ProcessMonitor procs, Co
     return r.Killed > 0 ? Results.Json(r) : Results.Json(r, statusCode: 409);
 });
 
-app.MapPost("/api/run/{id}", (string id, bool? hold, ConfigStore cfg, PushStore push, AudioControl audio, ILogger<Program> log) =>
-    RunShortcutForPhone(cfg.Get(), id, log, push, audio, hold == true));
+// ?value=37: a number for a key that takes one (its settings give a range); see ShortcutValues
+app.MapPost("/api/run/{id}", (string id, bool? hold, string? value, ConfigStore cfg, PushStore push, AudioControl audio, ILogger<Program> log) =>
+    RunShortcutForPhone(cfg.Get(), id, log, push, audio, hold == true, value));
 
 // Real icon for a shortcut: an image the user uploaded (settings page) takes priority; otherwise its program's own
 // icon, when its command is an actual file on disk. 404 when neither exists (shell addresses, protocol handlers,
@@ -1420,9 +1489,22 @@ public partial class Program
     /// <summary>
     /// POST /api/run/{id}. Why a shortcut failed stays in the agent log: an exception text can carry the configured
     /// command, its arguments, a key sequence or a working folder (Process.Start names the program and the folder).
+    /// A refused value answers 400 with the agent's own reason (it names no configured text), and too many values for
+    /// one key in a second answer 429.
     /// </summary>
-    internal static IResult RunShortcutForPhone(AgentConfig cfg, string id, ILogger log, PushStore push, AudioControl audio, bool hold = false) =>
-        Shortcuts.Run(cfg, id, log, push, audio, hold) is { } error ? Results.Problem(HintOrGeneric(error)) : Results.Ok();
+    internal static IResult RunShortcutForPhone(AgentConfig cfg, string id, ILogger log, PushStore push, AudioControl audio, bool hold = false,
+        string? value = null, ValueRateGate? gate = null)
+    {
+        CheckedValue? number = null;
+        if (value is not null && cfg.Shortcuts.FirstOrDefault(s => s.Id == id) is { } sc)
+        {
+            if (hold) return Results.BadRequest(new { error = "A long press takes no value." });
+            if (ShortcutValues.Check(sc, value, out number) is { } refusal) return Results.BadRequest(new { error = refusal });
+            if (!(gate ?? ValueRateGate.Shared).TryTake(id))
+                return Results.Json(new { error = $"At most {ValueRateGate.PerSecond} values a second for one shortcut." }, statusCode: StatusCodes.Status429TooManyRequests);
+        }
+        return Shortcuts.Run(cfg, id, log, push, audio, hold, number) is { } error ? Results.Problem(HintOrGeneric(error)) : Results.Ok();
+    }
 
     /// <summary>
     /// What the phone may see of a failed shortcut: an error can carry configured command text, so only the agent's own

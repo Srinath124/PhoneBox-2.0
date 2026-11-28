@@ -41,7 +41,7 @@ by hand takes it off that list, and the list is forgotten when the agent restart
 
 Spotify queue, library and playlist controls need a Spotify Developer Client ID and a connection through the
 settings screen. OBS needs obs-websocket and widget control permission. Application routing uses an installed
-SoundVolumeView executable; virtual-mixer controls use the installed Voicemeeter Remote DLL. MIDI requires an
+SoundVolumeView executable on Windows and `pactl` on Linux; virtual-mixer controls use the installed Voicemeeter Remote DLL. MIDI requires an
 output port. Missing integrations display their setup state. See the [setup and platform guide](CONTROL-DECK.md).
 
 ## Pages & templates
@@ -52,7 +52,7 @@ Every page is a 12 × 6 grid. Start a page from one of the 30 templates (or from
 |---|---|
 | **Home** — clock, weather, now playing, CPU / GPU / RAM / network tiles | **Dashboard** — gauges, clock, media and a few shortcut keys |
 | <img src="screenshots/home.png" alt="Home"> | <img src="screenshots/dashboard.png" alt="Dashboard"> |
-| **AI quotas** — Claude, Codex and Grok limits, reset times, "at this pace: full in 1 d 5 h" | **Sessions** — Claude Code / Codex / Grok / Cursor / OpenCode / Antigravity sessions and GitHub |
+| **AI quotas** — Claude, Codex and Grok limits, reset times, "at this pace: full in 1 d 5 h" | **Sessions** — Claude Code / Codex / Grok / Cursor / OpenCode / Antigravity / Pi sessions and GitHub |
 | <img src="screenshots/ai.png" alt="AI quotas"> | <img src="screenshots/work.png" alt="Sessions"> |
 | **System** — CPU, GPU, memory, disks, network and ping charts | **Processes** — heaviest apps; tap one to end an instance or all of them |
 | <img src="screenshots/system.png" alt="System"> | <img src="screenshots/procs-sheet.png" alt="Processes"> |
@@ -88,9 +88,9 @@ screen on (unless [power standby](#power-standby) is on).
 | **Time** | Clock (with status line and weather) · Analog clock (any time zone) · **Word clock** · World clocks · Calendar · **Next up** · Time progress (day / week / month / year) · Countdown · Pomodoro · **Focus history** · Quick timer · Stopwatch |
 | **Weather & sky** | Weather · Forecast (hourly / 7 days) · Sun & moon (daylight left, UV, moon phase) · **Moon** · Air quality (European AQI, PM2.5, PM10, O₃, NO₂) |
 | **Computer** | **Rules** (which hold, pause) · **Battery care** · On air (microphone / camera / OBS) · OBS Studio (live, recording, scenes) · **Dictation** (speak on the phone, typed on the PC; the app asks for the microphone on first use) · **App console** (Windows: keys and a dial for the app in front, set per app in Settings › General; use the focused app's process name from Task Manager's Details tab; packaged Store apps can all show up as `ApplicationFrameHost` and terminal tabs as `WindowsTerminal`, so a profile for those names covers all of them) · **Steam library** (installed games with covers, most recently played first; starting a game only when the widget allows it) · Device batteries (headphones, mice, keyboards) · Docker / Podman (containers, start / stop) · Metric tile · Gauge · Chart · GPU details · Memory & disks · Top processes · Processes · Now playing · Radio · Volume · **Spectrum bars** (Windows: a live spectrum of what the PC is playing, like the classic LED bar visualizers) · Shortcut grid · Big button (optionally filled with the shortcut's uploaded picture) · **Command** (PowerShell / bash / zsh output, refreshed every N seconds) · **Trackpad** (control PC cursor, tap to click, hold to drag, scroll) |
-| **AI & code** | AI quotas · Quota ring · AI sessions (Claude Code, Codex, Cursor, OpenCode, Antigravity) · GitHub |
+| **AI & code** | AI quotas · Quota ring · AI sessions (Claude Code, Codex, Cursor, OpenCode, Antigravity, Pi) · GitHub · **llama-swap** (a local LLM router's live state: loaded models, the requests in flight, today's tokens) |
 | **Personal** | **Agenda** (Google / Outlook / iCloud calendars) · Note (edit it from the phone) · Checklist (resets daily) · Counter · Breathe · Quote · Title · Phone battery · **Computers** (switch between paired computers) · **Photo frame** (a slideshow from a photo folder on the PC or an Immich album) |
-| **Web & data** | **Custom HTML** (your own widget, sandboxed) · **Home Assistant** (entities with their own name and icon, tap to switch) · **Pushed value** · **Notifications** (both fed by [webhooks](#webhooks)) · **News feeds** (RSS and Atom feeds with categories, OPML/bulk import, and category filtering; with its "Open articles on the PC" option, a tap opens the article on the PC) · Hacker News · Exchange rates (ECB) · Crypto prices · Image / webcam · **Camera** (a live picture from an IP camera over RTSP, pulled by ffmpeg on the PC) |
+| **Web & data** | **Custom HTML** (your own widget, sandboxed, or a web page by its address on Android 7 or later) · **Home Assistant** (entities with their own name and icon, tap to switch) · **Home Assistant dashboard** (a dashboard as it is, see [HOME-ASSISTANT.md](HOME-ASSISTANT.md)) · **Pushed value** · **Notifications** (both fed by [webhooks](#webhooks)) · **News feeds** (RSS and Atom feeds with categories, OPML/bulk import, and category filtering; with its "Open articles on the PC" option, a tap opens the article on the PC) · Hacker News · Exchange rates (ECB) · Crypto prices · Image / webcam · **Camera** (a live picture from an IP camera over RTSP, pulled by ffmpeg on the PC) |
 
 Widgets scale to the size you give them. Weather, air quality, rates, crypto and Hacker News come straight from free
 public APIs ([Open-Meteo](https://open-meteo.com), [Frankfurter](https://frankfurter.dev), [CoinGecko](https://www.coingecko.com),
@@ -130,9 +130,24 @@ vibrate for them). **Tick while scrolling**, off by default, adds a light tick f
 settings, **Haptic feedback** sets how strong they are (no vibration, light, normal or strong). The vibrations follow the
 display's vibration switch and night mode like the panel's other ones.
 
-**Steam library** shows the Steam games installed on this computer: the favorites you tick in the widget's options
+**Game library** shows the Steam games installed on this computer: the favorites you tick in the widget's options
 first, in the order you ticked them, then the most recently played, with their covers, the game being played and update progress.
-**Games shown** sets how many appear (8 by default), and **Show only the favorite games** hides the rest. The agent reads
+A game Steam does not know (one from another launcher, a mod, a game started by its own program) can join them:
+make it a shortcut and tick it in **Other games**; it comes after the favorites, with the picture uploaded for the
+shortcut as its cover, and a tap runs the shortcut. On Windows the widget also finds, on its own, the games installed outside Steam: the ones the Epic
+Games Launcher (its manifests), the EA app, GOG Galaxy, Ubisoft Connect and the Rockstar Games Launcher (their registry keys)
+installed, and the games on the drives that no launcher lists (a portable copy, a mod, an old disc install): the folders at
+the top of each drive, and inside folders such as Games or Program Files, that hold a program and something only games carry
+(a game store's or engine's library such as steam_api.dll or UnityPlayer.dll, Bink videos, a game's archives, a mod loader).
+The launchers' records are read again every ten minutes and the drives are looked through in the background at most once
+an hour, skipping links (junctions, symbolic links) and system folders, and a bounded number of folders per game and per
+drive. A game folder a launcher's record names is read only when it is on a local fixed disk (not a network share, a
+disc or a removable drive) and no junction or symbolic link is on its path from the drive's root down. They come after the Steam games, with their program's icon; the program is the one named most like the folder, never
+an installer, uninstaller or crash reporter. A game one of the widget's **Other games** shortcuts starts is shown once, as
+that shortcut. The list and the icons go only to your phone; nothing is sent anywhere else, unless you turn on
+**Covers from the Steam store**: then each found game's name (its program's product name, then its folder's) is
+searched once in the Steam store, and when a result has the same name its portrait art replaces the icon; the store
+sees only the names searched for. **Games shown** sets how many appear (8 by default), and **Show only the favorite games** hides the rest. The agent reads
 Steam's own files, so the widget needs no Steam API key, no sign-in and no internet, and nothing is sent to Steam:
 `libraryfolders.vdf` and the `appmanifest_*.acf` file of each game in every library folder, `localconfig.vdf` for when a
 game was last played, covers from Steam's `appcache/librarycache`, and Steam's `RunningAppID` (the registry on Windows,
@@ -141,11 +156,40 @@ however many phones ask, and parses a file again only after it changed; each fil
 runtimes (Proton, Steamworks Common Redistributables…) are left out.
 
 Starting a game from the phone is off by default: turn on **Let the phone start games** in the widget's options. Each
-Steam library widget decides for itself: the agent checks the option of the widget a tap comes from. With
+Game library widget decides for itself: for a Steam game or a game found outside Steam, the agent checks the option
+of the widget a tap comes from (for your own games, see below). With
 **Ask before starting** (on by default) the first tap marks the game and a second tap within four seconds starts it.
-The phone sends only the game's app id; the agent starts it only if that id is installed right then, by handing
-Steam's own `steam://rungameid/<id>` link to the system (Windows' URL handler, `xdg-open` on Linux, `open` on macOS).
-Steam may still ask on the computer before a game starts, for example to install an update first.
+For a Steam game the phone sends only the game's app id; the agent starts it only if that id is installed right then, by
+handing Steam's own `steam://rungameid/<id>` link to the system (Windows' URL handler, `xdg-open` on Linux, `open` on
+macOS). Steam may still ask on the computer before a game starts, for example to install an update first. Your own games
+(the **Other games** shortcuts) run their shortcut, like its key would: with **Let the phone start games** off the
+widget does not offer to start them, but the agent does not check that option for a shortcut, which is a command you set
+up on the computer yourself and runs from its key as well.
+
+The games found outside Steam need, on top of **Let the phone start games**, an option of their own, also off by default:
+**Let the phone start the games found outside Steam**, because it starts a program the agent picked, not Steam. With
+**Let the phone start games** off, no game starts from the phone. With both on, the phone sends only the game's id
+(`x:` and a hash of its folder); the agent starts the game only if that id is in the list it found, either by the
+launcher's own link (Epic Games Launcher, Ubisoft Connect), or by the game's program in its folder, with no arguments
+and only when it is still an existing `.exe` inside that folder. Nothing from the request reaches the command.
+A program started by its path is checked again right before it starts, so that no account outside your own, SYSTEM,
+Administrators and TrustedInstaller can change it. No junction or symbolic link may be on its path, from the drive's root down to the program.
+On Windows the program and every folder above it, up to the drive's root, must be owned by you, SYSTEM, Administrators
+or TrustedInstaller, and only those four may write, create, delete, change the permissions or take the ownership of
+them (inherited permissions count; a permission that only reaches what is created inside a folder, such as CREATOR
+OWNER's, is judged where it reaches the path). One exception: at a drive's root itself, Windows lets Authenticated
+Users create files and folders (and, on a data drive, modify the root), which cannot move or replace a folder already
+there, so it is accepted at the root and nowhere else. Permissions that cannot be read refuse the start. Games under
+Program Files or in your own user folders pass. A folder you made at the top of a drive usually lets Authenticated
+Users change it (Windows hands that down from the drive), so its games are listed but not started from the phone: the
+phone says the game could not be started, and the agent's log says why. Remove that permission from the folder, or move
+the game to a folder only you and administrators can change. A shortcut of your own (**Other games**) runs its command
+without these folder checks: if another account can change the game's folder or any folder above it, it can replace
+the program (or move the folder away and put another in its place), and the phone then starts that one. So start such a
+game from a shortcut only once it and the folders above it can be changed only by you and administrators, or if you
+accept that risk.
+Games started by a launcher's link skip the program checks, as the launcher starts them; the agent hands over the link
+only while the game's folder is still there, on a local disk with no junction or symbolic link on its way.
 
 **Smart Stack** combines up to 12 widgets in one slot. Add it from the Layout category, then drag widgets into it or
 use its picker. Reorder cards, open their settings, or disable individual cards. Tap the dots or swipe vertically to
@@ -159,6 +203,13 @@ Local Claude, Codex, Antigravity and Grok sources keep refreshing when CodexBar 
 provide defaults; a widget's own options override them, including an empty provider selection.
 Install a compatible CLI from [CodexBar](https://github.com/steipete/CodexBar) if available for your system.
 PhoneBox uses native local sources when no compatible CLI is installed.
+
+**Which providers show** is set once in **Settings › General › AI quotas & CodexBar › Tracked AI services** (all on by
+default). A Clock status line, an AI quotas widget and a CodexBar widget follow it, including widgets added later and
+pages made from a template. To give one widget its own list, untick **Follow my AI providers** in its settings and pick
+the providers there.
+The Quota ring's provider picker offers only the providers in this list, plus Cursor. A ring keeps the provider it
+already shows, so a ring set to Grok still asks for Grok quotas after Grok is turned off here.
 
 **Claude quotas** need the sign-in of the Claude Code command-line tool (run `claude` and sign in). The Claude Desktop
 app keeps its own sign-in to itself, so with only the desktop app the widget shows the plan and says so; its sessions
@@ -200,6 +251,66 @@ failures retain the last measurements with an error.
 Tap an AI session to see its model, timing and token details. Token counters describe the local session rather than
 the account allowance. Prompt/response text and tool arguments are not included in this panel data.
 
+**Custom HTML** runs your own HTML, CSS and JavaScript in a sandbox. It cannot reach the panel, the agent or the
+phone; it gets their data through `window.phonebox`: `phonebox.on('state' | 'push' | 'weather' | 'work' | 'quotas', fn)`
+calls `fn` with each update (and `phonebox.data` holds the latest), `phonebox.goto('page')` switches the page,
+`phonebox.run('shortcut-id')` runs a shortcut, and `phonebox.run('shortcut-id', 37)` sends it a number, for a key
+that takes one ([Numbers for a shortcut](#numbers-for-a-shortcut)).
+
+### Numbers for a shortcut
+
+A seek bar, a volume slider or a page number needs a number, not just a tap. Give a shortcut a range in its settings
+(**Shortcuts** › *Takes a number from a Custom HTML page or a script*). It is saved in `config.json` like this, with
+0, 100 and 1 when a field is left out:
+
+```json
+{ "id": "seek", "label": "Seek", "cmd": "/usr/local/bin/seek-video", "args": "--percent {value}",
+  "value": { "min": 0, "max": 100, "step": 0.5 } }
+```
+
+**A seek bar** in a Custom HTML widget then needs one key instead of one per position:
+
+```html
+<input id="bar" type="range" min="0" max="100" step="0.5" value="0" style="width:96%">
+<script>
+  bar.addEventListener('input', () => phonebox.run('seek', Number(bar.value)));
+</script>
+```
+
+From a script or another program on the computer, the same run is `POST /api/run/seek?value=37`
+(`curl -X POST "http://127.0.0.1:8765/api/run/seek?value=37"`). What happens with the number:
+
+- **Checked on the computer.** The agent takes only a plain number: digits with an optional `-` and decimal part (up
+  to 12 decimals), no `+`, exponent, spaces or thousands separators. It must be from the lowest to the highest
+  number, on a step counted from the lowest one (with `min: 1, step: 2`: 1, 3, 5…). A range keeps to
+  ±1,000,000,000,000 and 6 decimals, with a step of at least 0.000001.
+- **Written by the agent.** It writes the number itself, with a dot for decimals on every computer and whole numbers
+  without one (`37.50` becomes `37.5`, `40.0` becomes `40`), so only digits, a minus sign and a dot reach the command.
+- **Its own argument.** A key with a range that names a program starts it directly, without the shell, with each
+  argument passed on its own. The program is found by its path (a relative one from the key's working folder) or on
+  the `PATH`; a bare name is looked up on the `PATH` only, not in the working folder. On Windows it is an `.exe` or
+  `.com`. The number goes in place of each `{value}` in the arguments, or else at the end as one more argument.
+  `{value}` must be an unquoted argument of its own, with a space or a tab between it and the next argument; it may
+  start or end the arguments: `--percent {value}` works, while `--percent={value}` and `"at {value}"` are refused.
+- **An address.** An address (`https:`, `shell:`, `ms-settings:`, a custom scheme…) opens through the system, which
+  passes no arguments on, so it takes the number only in place of `{value}` in the address itself:
+  `"cmd": "https://example.org/watch?t={value}"`. A key with a range whose command is neither a program found on the
+  computer nor an address (a document, a folder, a `file:` address, a macOS `.app` bundle) refuses a number. To send
+  one to an app, name a program or script that passes it on in the way the app understands (its command-line tool,
+  or a script that controls it).
+- **Refused with a reason.** A key without a range, an on / off key, a long press and the built-in keys (keys, text,
+  macros, lock…) refuse a number with a 400, and the panel shows *The PC refused this number*. Run without a number
+  (a tap on the key, a rule, a macro step), the key leaves `{value}` out and adds nothing.
+- **At most 4 a second.** Each run can start a program, so a key takes at most 4 numbers a second; more answer 429.
+  The page sends a dragged slider's newest number at most every 300 ms per key, and the last one when the slider
+  stops. The panel sends one at a time per key, in order and at most every 300 ms even when several widgets drive
+  the same key, and drops a number asked for before one it already sent. A number refused as too fast (another page or script used
+  that key's 4 a second) is tried once more a second later, unless a newer one went out; refused again, the panel
+  shows *The PC refused this number*.
+
+A negative range gives arguments such as `-5`, which some programs read as an option: use a range from 0 when the
+program would.
+
 ## Synced lyrics
 
 The **Synced lyrics** widget shows the words of the song playing on the computer, the sung line lit and kept in the
@@ -225,6 +336,10 @@ Double-click the tray icon on Windows (or open <http://127.0.0.1:8765>):
 - **Pages**: add pages from templates, reorder, show/hide, export and import them as files, choose how long each page
   may stay before the panel goes home; arrange widgets on a phone-sized canvas (drag to move, drag
   the corner to resize) and set their options. The widget palette is grouped by category and searchable.
+  **Landscape** and **Upright** switch the canvas between the two ways the phone can be held. Upright, a page is
+  packed automatically from its landscape layout, as the panel does it; move or resize a widget there and the page
+  gets an upright layout of its own (6 × 12), which a phone or tablet held upright uses as it is. Widgets left off
+  it are listed under the canvas, and **Back to automatic** drops it.
   **Live preview** swaps the canvas for the real panel with your unsaved changes and live data.
 - **Rules**: automations, see [Rules](#rules).
 - **Shortcuts**: add, edit, reorder and test keys (label, emoji, colour). A key runs a program, presses a key
@@ -232,9 +347,12 @@ Double-click the tray icon on Windows (or open <http://127.0.0.1:8765>):
   their state on the phone (mute does by itself, others from a pushed value). For a pushed value, `layout` is on
   unless it is empty, `0`, `false`, `off` or `no`; `layout=RU` is on while it is `RU`, so one value pushed to
   `/api/push/layout` can light one of several keys (one per keyboard layout, say).
+  A key that runs a program or opens an address can also **take a number** (a seek position, a volume, a page): tick
+  *Takes a number from a Custom HTML page or a script* and give the lowest and highest number and the step. See
+  [Numbers for a shortcut](#numbers-for-a-shortcut).
 - **Webhooks**: the webhook key, copy-paste examples, test buttons and the values pushed so far.
-- **General**: weather location search, the temperature unit (°C or °F) and the forecast model; calendars (ICS links from Google, Outlook or iCloud), Home Assistant and OBS
-  connections; night mode; theme and accent colour, orientation (landscape, portrait or follow the phone), clock seconds,
+- **General**: weather location search, the temperature unit (°C or °F) and the forecast model; calendars (ICS links from Google, Outlook or iCloud), Home Assistant, OBS and [MQTT](MQTT.md)
+  connections; night mode; theme and accent colour, orientation (landscape, portrait or follow the phone; how a page looks upright is set in **Pages**), clock seconds,
   vibration, the message when a session finishes, volume-key paging and the phone's sensors (brightness that follows the room, the night screen when the
   room goes dark, wave to wake it); [OLED burn-in protection](#appearance); [page switching](#rules) (home page, countdown, back home after);
   kiosk options (screen pinning, the panel as the phone's home screen so it starts after a reboot, keep the phone
@@ -480,6 +598,29 @@ Antigravity sessions (opt-in: **Settings › General › Antigravity sessions**,
 Antigravity IDE and CLI chats with their model, tool and token metadata (prompts, replies and tool arguments are never
 retained or sent). Chat titles reach the phone only when **Show Antigravity chat titles on the phone** is also on.
 
+Pi sessions (opt-in: **Settings › General › Pi sessions**, off by default) show recent local [Pi](https://github.com/earendil-works/pi)
+agent sessions from `~/.pi/agent/sessions` (or `$PI_CODING_AGENT_DIR/sessions`; a leading `~` there is expanded the
+way Pi expands it), with the model, thinking level, token counters, the current context size and the last tool
+(prompts, replies and tool arguments are never retained or sent). A session reads as working while its last record is a
+prompt, a tool result, or an assistant reply that carries a tool call, and as finished when the turn ended with a stop,
+an abort, or an error — the usual buzz and "session finished" toast apply. A failure is reported at once; when Pi
+retries it, the recovery it writes to the same file puts the session back to working, and the retried reply ends it. A
+turn that writes nothing for half an hour settles as idle with no outcome, so a session Pi was killed in neither reads
+"working" for hours nor claims a finish. The context window comes from Pi's cached model store, the file next to the
+sessions folder, so a built-in model that Pi has not cached shows the context size alone. Session titles reach the
+phone only when **Show Pi session titles on the phone** is also on; with it off no title is read at all.
+
+The llama-swap stats widget (opt-in: **Settings › General › llama-swap stats**, off by default) shows the local
+[llama-swap](https://github.com/mostlygeek/llama-swap) router: which models are currently loaded, the requests in
+flight (at most three as rows, more as `+N`, each with how long it has been running), requests and tokens today, the
+newest finished request's speed and the time of the last request. Requests and tokens today are asked for the local
+day's range, so they are exact totals; a very busy day (more than 20 pages of 999 requests) still shows the
+request count, with `—` for the token totals it could not read completely. Point the **Server address** field at the
+router (e.g. `http://127.0.0.1:8080`); the agent polls it on a configurable interval (default: every minute), and only
+the counters, the version, the loaded model names, and the id, model and elapsed time of each in-flight request reach
+the phone. Prompts, requests, responses, request paths and response sizes never reach the phone: the agent keeps
+each in-flight request's path and response size in memory only, to build its list.
+
 OpenCode's agent questions work the same way: when the agent asks "route A, B or C, or type your own", the phone
 shows the choices as buttons (and a text field when a custom answer is allowed) and sends the pick back. Questions
 without tappable answers, and Claude Code's own questions, are shown for information only — they are answered at
@@ -511,7 +652,8 @@ curl -X POST http://127.0.0.1:8765/api/refresh                                  
 | `ttl` | Seconds until the value disappears (also `?ttl=`). |
 
 Notifications take `title`, `text`, `level`, `vibrate`, `seconds`, `wake` (light up the night screen) and `page`.
-`GET /api/push` lists the values and `DELETE /api/push/<key>` removes one; values survive restarts.
+`GET /api/push` lists the values and `DELETE /api/push/<key>` removes one; values survive restarts. The messages of an MQTT
+topic can fill a key as well: see [MQTT.md](MQTT.md#subscriptions).
 
 From this PC no key is needed. With Wi-Fi on, other machines on the network or Tailscale can use the same endpoints
 on `https://<pc>:8766` with the **webhook key** from the settings (`Authorization: Bearer <key>`, or `?token=<key>`
@@ -575,7 +717,8 @@ switchable ports). The panel keeps running over Wi-Fi while the USB power is off
   `Origin` (CSRF) are rejected; only the settings page itself is accepted from browsers.
 - The optional Wi-Fi port (8766) only serves the panel API, only over TLS pinned to the paired certificate, and only
   with the paired key. Settings, shortcut tests and pairing stay local. **New key** in the settings unpairs all phones.
-- The phone only ever sends a shortcut **id**; commands are defined on the PC. Command widgets work the same way:
+- The phone only ever sends a shortcut **id** (and, for a key that takes one, a number the agent checks and writes
+  out itself); commands are defined on the PC. Command widgets work the same way:
   the phone asks for a widget's output and never sees the command.
 - `config.json` (with the Wi-Fi, webhook and Home Assistant keys), its backup and the pushed data are readable only by
   your user on macOS and Linux (0600); on Windows they live in your profile folder.
@@ -608,7 +751,11 @@ switchable ports). The panel keeps running over Wi-Fi while the USB power is off
   only the session's folder, title, model, token counters, times and outcome are read, never prompts, replies or tool
   arguments. Cursor sessions (opt-in in **Settings › General › Cursor sessions**) come from recent agent transcripts
   under `~/.cursor/projects/*/agent-transcripts`. Only the last message's role is kept; chat text is never shown,
-  stored or sent. Project names use the folder basename from Cursor's `workspaceStorage`.
+  stored or sent. Project names use the folder basename from Cursor's `workspaceStorage`. Pi sessions (opt-in in
+  **Settings › General › Pi sessions**) come from recent `*.jsonl` files under `~/.pi/agent/sessions` (or
+  `$PI_CODING_AGENT_DIR/sessions`); only the
+  working directory, session id, model, thinking level, token counters, stop reasons, tool names and times are kept,
+  never prompts, replies or tool arguments.
 - **Claude Code and Cursor inside WSL** (Windows, opt-in): **Also watch Claude Code in WSL** (Settings › General, next to the Claude Code options)
   and **Also watch Cursor in WSL** (Settings › General › Cursor sessions) read the same files in the running distros'
   default users' homes, through `\\wsl.localhost\<distro>`, like OpenCode in WSL: only distros that are already

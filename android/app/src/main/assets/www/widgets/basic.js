@@ -1,4 +1,4 @@
-import { $, API, D, LEVEL_COLOR, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, setMediaChoice, swapOn, swapPhone, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, ago, api, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, media, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, pages, curPage, gotoPageRef } from '../main.js';
+import { $, API, D, LEVEL_COLOR, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, setMediaChoice, swapOn, swapPhone, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, media, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef } from '../main.js';
 import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
 import { invalidateDeckState } from './controls.js';
@@ -343,7 +343,7 @@ W.gauge = {
     box.append(dial, h('div', 'g-label', tp(m.label)), sub);
     dial.append(pct);
     if (o.metric === 'cpu' || o.metric === 'ram') bindProcessLink(box, o.metric === 'cpu' ? 'cpu' : 'mem');
-    let svg = null;
+    let svg = null, ring = '';
     return {
       update() {
         const s = D.state;
@@ -352,9 +352,14 @@ W.gauge = {
         const p = raw == null ? 0 : (raw / (m.pct ? 100 : m.max(s))) * 100;
         const warn = m.hot ? (raw > m.hot[1] ? '#ef4444' : raw > m.hot[0] ? '#f59e0b' : '') : (p >= 95 ? '#ef4444' : p >= 85 ? '#f59e0b' : '');
         dial.style.setProperty('--qc', warn || 'var(--q)');
-        if (svg) svg.remove();
-        dial.insertAdjacentHTML('afterbegin', ringSvg(p));
-        svg = dial.firstElementChild;
+        // the ring is rebuilt only when it changes: a state frame arrives every second, and most leave it as it was
+        const next = ringSvg(p);
+        if (next !== ring) {
+          if (svg) svg.remove();
+          dial.insertAdjacentHTML('afterbegin', next);
+          svg = dial.firstElementChild;
+          ring = next;
+        }
         const [v, u] = metricText(m, s);
         pct.replaceChildren(v, h('small', null, u));
         sub.replaceChildren(h('bdi', null, m.sub?.(s) || ''));
@@ -481,11 +486,7 @@ W.quotas = {
       return cfg.codexBar?.rotateInterval ?? 8;
     };
 
-    const getProviders = () => {
-      if (Array.isArray(o.providers)) return o.providers;
-      if (Array.isArray(cfg.codexBar?.providers)) return cfg.codexBar.providers;
-      return ['claude', 'codex', 'antigravity', 'grok'];
-    };
+    const getProviders = () => providersFor(o);
 
     const isOverviewEnabled = () => o.showOverview === true;
 
@@ -677,10 +678,10 @@ W.sessions = {
     box.append(h('div', 'w-head', h('span', 's-label', t('w.sessions')), sum), list);
     box.style.setProperty('--c', '#d97757');
     const tokens = (n) => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
-    const statusText = (s) => s.status === 'busy' ? t('sess.working') : s.status === 'waiting' ? t('sess.waiting') : s.status === 'shell' ? t('sess.shell') : s.outcome === 'completed' ? t('sess.completed') : s.outcome === 'failed' ? t('sess.failed') : s.outcome === 'aborted' ? t('sess.aborted') : t('sess.idle');
+    const statusText = (s) => s.status === 'busy' ? t('sess.working') : s.status === 'waiting' ? t('sess.waiting') : s.status === 'shell' ? t('sess.shell') : s.status === 'completed' ? t('sess.completed') : s.status === 'failed' ? t('sess.failed') : s.status === 'stopped' ? t('sess.stopped') : s.status === 'unknown' ? tp('unknown') : s.outcome === 'completed' ? t('sess.completed') : s.outcome === 'failed' ? t('sess.failed') : s.outcome === 'aborted' ? t('sess.aborted') : t('sess.idle');
     // The tool each session comes from: one glyph in the list, a glyph and a name in the details panel.
-    const toolIcon = (tool) => tool === 'claude' ? '✳' : tool === 'codex' ? '◎' : tool === 'cursor' ? '◆' : tool === 'opencode' ? '◈' : tool === 'antigravity' ? Q_STYLE.antigravity.logo : tool === 'grok' ? Q_STYLE.grok.logo : tool === 'workbuddy' ? '❖' : '◎';
-    const toolTitle = (tool) => tool === 'claude' ? 'Claude Code' : tool === 'codex' ? 'Codex' : tool === 'cursor' ? 'Cursor' : tool === 'opencode' ? 'OpenCode' : tool === 'antigravity' ? 'Antigravity' : tool === 'grok' ? 'Grok' : tool === 'workbuddy' ? 'WorkBuddy' : 'Codex';
+    const toolIcon = (tool) => tool === 'claude' ? '✳' : tool === 'codex' ? '◎' : tool === 'cursor' ? '◆' : tool === 'opencode' ? '◈' : tool === 'antigravity' ? Q_STYLE.antigravity.logo : tool === 'grok' ? Q_STYLE.grok.logo : tool === 'workbuddy' ? '❖' : tool === 'pi' ? 'π' : '◎';
+    const toolTitle = (tool) => tool === 'claude' ? 'Claude Code' : tool === 'codex' ? 'Codex' : tool === 'cursor' ? 'Cursor' : tool === 'opencode' ? 'OpenCode' : tool === 'antigravity' ? 'Antigravity' : tool === 'grok' ? 'Grok' : tool === 'workbuddy' ? 'WorkBuddy' : tool === 'pi' ? 'Pi' : 'Codex';
     const ageText = (since) => Date.now() - since < 60_000 ? 'just now' : shortDur(Date.now() - since) + ' ago';
     // A session's title is the main label and the project folder goes under it: Claude Code sends it only while
     // Settings › Claude Code › "Show session titles on the phone" is on, OpenCode only while "Show OpenCode session
@@ -759,6 +760,44 @@ W.sessions = {
       const timer = setInterval(load, 3000);
       return () => { gone = true; clearInterval(timer); };
     };
+    // WorkBuddy's setup check: three lines — the hook, the approval switch and the heartbeat's
+    // age. All of them come from the agent's own "work" frame (D.work.workbuddy: booleans the
+    // agent judged — the hook's settings path names the user's home folder and never travels),
+    // so the card also works over Wi-Fi and USB and never phones home for the path. Anything
+    // that cannot be read says "unknown" rather than "on": a check that fails must not pass
+    // itself (fail-loud). Values go in with textContent only. The card follows the latest
+    // "work" frame every second while it is open, so the heartbeat's age keeps counting and
+    // turns stale when the agent says so; it returns the function that stops that.
+    const workbuddyCheck = (panel, first) => {
+      const box = h('div', 'session-conv wb-check');
+      panel.append(box);
+      const render = () => {
+        // a session the latest frame no longer lists (its process exited) has no heartbeat to report: unknown
+        const live = D.work?.sessions ? D.work.sessions.find((x) => x.id === first.id) : first;
+        const s = live || { id: first.id };
+        const wb = D.work?.workbuddy || null; // the agent's booleans; null when the agent is older
+        // the heartbeat the row's own freshness is judged on; since is a status-change time and can differ.
+        // Its age is counted on the computer's clock (agentClock), never the phone's. 0 means the file
+        // had no time at all: there is nothing to judge, so it reads unknown, not stale.
+        const beat = s.heartbeat > 0 ? s.heartbeat : s.since > 0 ? s.since : null;
+        const beatAge = beat != null ? Math.max(0, Math.round((agentClock() - beat) / 1000)) : null;
+        const rows = [
+          [tp('Hook'), wb == null ? null : wb.installed === true ? tp('installed') : wb.installed === false ? tp('not installed') : null],
+          [tp('Agent setting'), wb == null ? null : wb.approvals === true ? tp('on') : wb.approvals === false ? tp('off') : null],
+          // the agent's recent flag is only as fresh as the last frame: when the feed stops, the age
+          // keeps counting and passes the same 90 s window, so an old "recent" turns stale too
+          [tp('Last heartbeat'), beatAge == null ? null : s.recent === false || beatAge > 90 ? tp('stale') : tpv('{n}s ago', { n: beatAge })],
+        ];
+        box.replaceChildren(h('div', 'conv-h', tp('WorkBuddy check')), ...rows.map(([label, text]) => {
+          const strong = h('strong', null, text ?? tp('unknown'));
+          if (text == null || text === tp('stale')) strong.classList.add('wb-unknown');
+          return h('div', 'wb-check-row', h('span', null, label), strong);
+        }));
+      };
+      render();
+      const timer = setInterval(render, 1000);
+      return () => clearInterval(timer);
+    };
     const openDetails = (s) => {
       haptic();
       const backdrop = h('div', 'session-backdrop');
@@ -786,12 +825,15 @@ W.sessions = {
         ['Cached input', s.cachedInputTokens != null ? tokens(s.cachedInputTokens) : null],
         ['Reasoning output', s.reasoningTokens != null ? tokens(s.reasoningTokens) : null],
         ['Last input / context window', s.lastInputTokens != null && s.contextWindow ? `${tokens(s.lastInputTokens)} / ${tokens(s.contextWindow)}` : null],
+        // Pi (and friends) without a known context window: the current context size on its own
+        ['Context', s.lastInputTokens != null && s.contextWindow == null ? tokens(s.lastInputTokens) : null],
         ['Recent tool', s.lastTool],
       ];
       // a small label over each value, four to a row: the facts take one line instead of four
       panel.append(h('div', 'session-grid', rows.filter(([, value]) => value != null)
         .map(([label, value]) => h('div', 'session-cell', h('span', null, tp(label)), h('strong', null, value)))));
-      if (s.tool === 'codex' || s.tool === 'grok' || (s.tool === 'antigravity' && s.totalTokens != null)) panel.append(h('p', 'session-note', tp('Token totals are for this local session, not your account allowance.')));
+      if (s.tool === 'codex' || s.tool === 'grok' || (s.tool === 'antigravity' && s.totalTokens != null) || (s.tool === 'pi' && s.totalTokens != null)) panel.append(h('p', 'session-note', tp('Token totals are for this local session, not your account allowance.')));
+      if (s.tool === 'workbuddy') stopConversation = workbuddyCheck(panel, s);
       if (s.tool === 'claude') stopConversation = conversationSection(panel, s);
       backdrop.append(panel);
       document.body.append(backdrop);
@@ -804,22 +846,156 @@ W.sessions = {
         if (!sessions) return;
         const counts = { waiting: 0, busy: 0, shell: 0, idle: 0 };
         sessions.forEach((s) => (counts[s.status] = (counts[s.status] || 0) + 1));
+        // the statuses that mean a turn is over count together as finished; unknown gets its own
+        // fragment so a list of rows never reads as "no open sessions"
+        const done = (counts.completed || 0) + (counts.failed || 0) + (counts.stopped || 0);
         sum.textContent = [
           counts.busy + counts.shell ? tpv('{n} working', { n: counts.busy + counts.shell }) : '',
           counts.waiting ? tpv('{n} waiting', { n: counts.waiting }) : '',
           counts.idle ? tpv('{n} idle', { n: counts.idle }) : '',
-        ].filter(Boolean).join(' · ') || t('w.noOpenSessions');
+          done ? tpv('{n} finished', { n: done }) : '',
+          counts.unknown ? tpv('{n} unknown', { n: counts.unknown }) : '',
+        ].filter(Boolean).join(' · ')
+          // rows that are all terminal or unknown are still sessions: the headline
+          // names them instead of contradicting the list with "no open sessions"
+          || (sessions.length ? tpv('{n} sessions', { n: sessions.length }) : t('w.noOpenSessions'));
         const sorted = [...sessions].sort((a, b) => (S_ORDER[a.status] ?? 9) - (S_ORDER[b.status] ?? 9) || b.since - a.since);
         const rows = sorted.length ? sorted.map((s) => {
-          const row = h('button', 'sess ' + s.status,
+          // a stale row is one the agent itself judged not recent (WorkBuddy's flag, judged on the
+          // computer's clock — the phone never compares its own clock to the computer's): it dims
+          // and gets the badge, because the dot it shows is only as fresh as the feed. Other tools
+          // (Claude, Codex…) send no such flag and never go stale — a since that records the last
+          // status change grows on its own while a busy session keeps working.
+          const stale = s.tool === 'workbuddy' && s.recent === false;
+          const row = h('button', 'sess ' + s.status + (stale ? ' stale' : ''),
             h('span', 'st'), h('span', 'tl ' + s.tool, toolIcon(s.tool)),
             h('span', 'sess-main', h('span', 'nm', titleOf(s)), h('span', 'sess-meta', [folderOf(s), [s.model, s.effort].filter(Boolean).join(' · ') || statusText(s)].filter(Boolean).join(' · '))),
-            h('span', 'ds', shortDur(Date.now() - s.since)));
+            h('span', 'ds', shortDur(Date.now() - s.since)),
+            stale ? h('span', 'stale-badge', tp('stale')) : null);
           row.type = 'button';
           row.addEventListener('click', () => openDetails(s));
           return row;
         }) : [h('div', 'empty', t('w.noAiSessions'))];
         list.replaceChildren(...rows);
+      },
+    };
+  },
+};
+
+// A poll gap this long can hide a request ending and its id being reused: the widget must not carry the old
+// request's timer across it. The fast poll is 5 s while requests are in flight, so three missed polls is a gap.
+const LLAMA_POLL_GAP_MS = 15_000;
+// The agent measures each request's elapsed time live, so between two polls the local count and the server's value
+// differ only by the request's latency. A larger difference means the id now belongs to another request.
+const LLAMA_DRIFT_MS = 2_000;
+
+W['llama-swap'] = {
+  needs: ['llamaswap', 'tick'],
+  create(box) {
+    const tok = (n) => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
+    box.style.setProperty('--c', '#7d9c85');
+    // head: name + version, the status dot pulses while requests are in flight (beat-2 from main.js, not a CSS animation)
+    const dot = h('span', 'ls-dot');
+    const sum = h('span', 'w-sum', dot);
+    const head = h('div', 'w-head', h('span', 's-label', 'llama-swap'), sum);
+    const models = h('div', 'ls-models');
+    const heroN = h('b', null, '0');
+    const heroT = h('span', 'ls-hero-t');
+    const hero = h('div', 'ls-hero', h('span', 't-label', tp('In flight')), h('span', 'ls-hero-n', heroN, heroT));
+    const flight = h('div', 'ls-reqs');
+    // when each in-flight request first appeared, so the seconds grow between polls; seeded by the server's elapsed
+    const seen = new Map();
+    // the server's elapsed for each id at the last poll: the same id reappearing with a lower value is a request
+    // that the router renumbered after a restart, not the one the local seed belongs to
+    const prevEl = new Map();
+    let lastData = null; // last rendered data object: a tick with the same data only updates the seconds labels
+    let lastDataAt = 0; // when that data arrived, to notice a poll gap the phone did not observe
+    let flightRefs = []; // the seconds span of each request row, so a tick advances them without a re-render
+    const row = (k, v) => h('div', 'ls-stat', h('span', 'ls-k', k), h('span', 'ls-v', v));
+    const stats = h('div', 'ls-stats');
+    const spd = h('span', null, '—'), last = h('span', null, '—');
+    const foot = h('div', 'ls-foot',
+      h('div', 'ls-mini ls-spd', h('span', 'ls-k', tp('Speed')), spd),
+      h('div', 'ls-mini', h('span', 'ls-k', tp('Last request')), last));
+    // The today numbers and the speed are pinned to the bottom of the card: when the queue grows, the scrolling
+    // middle (the models, the in-flight rows) is what gives way, never what the glance is for
+    stats.style.display = 'none';
+    foot.style.display = 'none';
+    const list = h('div', 'ls-list', models, hero, flight);
+    box.append(head, list, stats, foot);
+    return {
+      needs: W['llama-swap'].needs,
+      update() {
+        const d = D.llamaswap;
+        // A card that is not connected must not keep an in-flight display: a pulsing dot would keep the beat
+        // timer drawing, and the version label would stay stale.
+        const reset = () => { seen.clear(); prevEl.clear(); lastData = null; lastDataAt = 0; sum.replaceChildren(dot); dot.className = 'ls-dot'; flightRefs = []; flight.replaceChildren(); flight.style.display = 'none'; stats.style.display = 'none'; foot.style.display = 'none'; };
+        if (!d) { list.replaceChildren(h('div', 'empty', t('w.loading'))); reset(); return; }
+        if (d.configured === false) { list.replaceChildren(h('div', 'empty', tp('Set the server address in Settings › General › llama-swap.'))); reset(); return; }
+        if (!d.connected) { // error: the address is set but the server is down. No error: the first refresh has not finished yet.
+          list.replaceChildren(h('div', 'empty', d.error ? tp('llama-swap is offline.') : t('w.loading'))); reset(); return;
+        }
+        if (list.firstChild !== models) list.replaceChildren(models, hero, flight);
+        if (d === lastData) { // the data did not change: only the seconds of the in-flight requests move
+          const n = performance.now(); let o = 0;
+          for (const t0 of seen.values()) o = Math.max(o, n - t0);
+          heroT.textContent = seen.size ? Math.floor(o / 1000) + 's' : '';
+          for (const q of flightRefs) q.t.textContent = Math.floor((n - seen.get(q.id)) / 1000) + 's';
+          return;
+        }
+        // elapsed times run on the monotonic clock: a phone clock set back between polls must not show -5s
+        const now = performance.now();
+        // A gap since the last poll can contain a request ending and another reusing its id: the old local
+        // start belongs to a request the widget no longer saw, so the new one is seeded from its own elapsed.
+        if (lastDataAt && now - lastDataAt > LLAMA_POLL_GAP_MS) { seen.clear(); prevEl.clear(); }
+        lastDataAt = now;
+        lastData = d;
+        const n = d.inflight || 0;
+        sum.replaceChildren(dot, d.version || '');
+        dot.className = 'ls-dot' + (n ? ' on' : '');
+        heroN.textContent = String(n);
+        // the seconds are how long the oldest request in flight has been going
+        const reqs = d.inflightRequests || [];
+        for (const r of reqs) {
+          if (!r.id) continue;
+          const el = typeof r.elapsedMs === 'number' ? r.elapsedMs : 0;
+          // the router renumbers its ids from 1 on a restart: for one request the server's elapsed only grows,
+          // so the same id with a lower value than the last poll is a renumbered id - re-seed it
+          const prev = prevEl.get(r.id);
+          // ... and an id whose local count has drifted from the server's elapsed by more than latency can explain
+          // is another request too (a restart between two polls can bring the same id back with a larger value)
+          const drift = prev === undefined ? 0 : Math.abs((now - seen.get(r.id)) - el);
+          if (prev === undefined || el < prev || drift > LLAMA_DRIFT_MS) seen.set(r.id, now - el);
+          prevEl.set(r.id, el);
+        }
+        for (const id of [...seen.keys()]) if (!reqs.some(r => r.id === id)) { seen.delete(id); prevEl.delete(id); }
+        let oldest = 0;
+        for (const t0 of seen.values()) oldest = Math.max(oldest, now - t0);
+        heroT.textContent = seen.size ? Math.floor(oldest / 1000) + 's' : '';
+        // one row per in-flight request, oldest first: its model and its own seconds. Three rows at most - the card
+        // has a floor, and the hero number is the one that tells the truth
+        const ordered = reqs.filter(r => r.id).sort((a, b) => (b.elapsedMs || 0) - (a.elapsedMs || 0));
+        flightRefs = [];
+        const rows = ordered.slice(0, 3).map((r) => {
+          const s = h('span', 'ls-rs', Math.floor((now - seen.get(r.id)) / 1000) + 's');
+          flightRefs.push({ id: r.id, t: s });
+          return h('div', 'ls-req', h('span', 'ls-rm', r.model || r.id), s);
+        });
+        if (ordered.length > 3) rows.push(h('div', 'ls-more', '+' + (ordered.length - 3)));
+        flight.replaceChildren(...rows);
+        flight.style.display = rows.length ? '' : 'none';
+        const ms = d.loadedModels || [];
+        models.style.display = ms.length ? '' : 'none';
+        models.replaceChildren(...ms.map((m) => h('div', 'ls-model', m)));
+        // today's numbers come from the router's day range, so they are exact totals, not a lower bound
+        const tv = (v) => v == null ? '—' : tok(v);
+        stats.style.display = '';
+        foot.style.display = '';
+        stats.replaceChildren(
+          row(tp('Today'), `${d.todayRequests == null ? '—' : d.todayRequests} · ${tpv('{a} in / {b} out', { a: tv(d.todayInputTokens), b: tv(d.todayOutputTokens) })}`));
+        spd.textContent = d.genTps != null ? d.genTps.toFixed(1) + ' tok/s' : '—';
+        const at = d.lastRequestAt ? Date.parse(d.lastRequestAt) : NaN;
+        last.textContent = !d.lastRequestAt || Number.isNaN(at) ? '—' : ago(at); // the shared helper: every language orders the duration and the word as it wants
       },
     };
   },
@@ -1116,6 +1292,25 @@ function addFocusMinutes(endedAt, minutes) {
   store.set(FOCUS_KEY, hist);
 }
 
+/**
+ * The timers of the Pomodoro widgets, one per sequence (#741): widgets with the same sequence share one timer, so
+ * starting, pausing, restarting or skipping on one page does the same on the others. owners counts the widgets on it.
+ */
+const POMO = new Map();
+/**
+ * Focus minutes of the focus steps that are running or paused, not yet in the history: the Focus history shows them as
+ * they go, and they drop out again when the step is restarted or skipped (#741).
+ */
+function liveFocusMinutes(now = Date.now()) {
+  let ms = 0;
+  for (const { st } of POMO.values()) {
+    if (st.phase !== 'focus' || !(st.stepMs > 0)) continue;
+    const left = st.endsAt ? Math.max(0, st.endsAt - now) : +st.left || 0;
+    ms += Math.min(st.stepMs, Math.max(0, st.stepMs - left));
+  }
+  return ms / 60_000;
+}
+
 W.pomodoro = {
   needs: ['tick'],
   always: true, // the alarm goes off on whatever page is showing
@@ -1146,12 +1341,24 @@ W.pomodoro = {
       st.sig = sig;
     } else if (st.sig !== sig) {
       // the sequence was changed in the settings: start it from the beginning
-      Object.assign(st, { step: 0, round: 0, endsAt: null, left: plan[0].ms, sig });
+      // saved: 0, so a reset state never replaces a timer that already runs this sequence on another widget
+      Object.assign(st, { step: 0, round: 0, endsAt: null, left: plan[0].ms, sig, saved: 0 });
     }
     if (!(st.step >= 0 && st.step < plan.length)) st.step = 0;
     if (st.day !== today) { st.count = 0; st.day = today; }
-    const save = () => { st.phase = plan[st.step].kind; store.set(key, st); };
-    save();
+    // one timer per sequence: the first widget brings its state; after a reload the state saved last wins
+    let shared = POMO.get(sig);
+    if (!shared) POMO.set(sig, shared = { st, owners: 0 });
+    else if ((st.saved || 0) > (shared.st.saved || 0)) Object.assign(shared.st, st);
+    shared.owners++;
+    st = shared.st;
+    const save = (changed = true) => {
+      st.phase = plan[st.step].kind;
+      st.stepMs = plan[st.step].ms;
+      if (changed) st.saved = Date.now();
+      store.set(key, st);
+    };
+    save(false);
     const dial = h('div', 'g-dial'), time = h('div', 'g-val'), phase = h('div', 'g-label'), count = h('div', 'g-sub');
     const play = labelled(h('button', 'pb main', icon('play')), t('w.a.start')), reset = labelled(h('button', 'pb', icon('rotate-ccw')), t('w.a.restart')), skip = labelled(h('button', 'pb', icon('skip-forward')), t('w.a.skip'));
     dial.append(time);
@@ -1231,7 +1438,14 @@ W.pomodoro = {
       st.endsAt = null; st.left = total(); save(); render();
     });
     skip.addEventListener('click', () => { haptic(); advance(true); render(); });
-    return { update: render };
+    return {
+      update: render,
+      destroy() {
+        // the widget's own key gets the shared state, so a widget that stays after a rebuild doesn't bring back an older one
+        store.set(key, st);
+        if (--shared.owners <= 0 && POMO.get(sig) === shared) POMO.delete(sig);
+      },
+    };
   },
 };
 
@@ -1303,7 +1517,9 @@ W.focushistory = {
       update() {
         week = lastWeek();
         const keys = week.map(dayKey), hist = keys[6] === shown.slice(0, 10) ? store.get(FOCUS_KEY, {}) || {} : focusWeek();
-        mins = keys.map((k) => Math.round(+hist[k] || 0));
+        // today also shows the focus step that is still going
+        const live = liveFocusMinutes();
+        mins = keys.map((k, i) => Math.round((+hist[k] || 0) + (i === 6 ? live : 0)));
         const sig = keys[6] + '|' + mins.join(',') + '|' + LOCALE;
         if (sig === shown) return;
         shown = sig;
@@ -1542,19 +1758,19 @@ W.push = {
   needs: ['push', 'tick'],
   create(box, { o }) {
     const key = o.key || '';
-    let lastAt = -1;
+    let shown; // the item drawn last, null for "no data yet"; two values can share a millisecond, so not its time
     const render = () => {
-      const item = D.push[key];
+      const item = Object.prototype.hasOwnProperty.call(D.push, key) ? D.push[key] : null; // not Object.prototype for "__proto__"
       if (!item) {
-        if (lastAt === 0) return;
-        lastAt = 0;
+        if (shown === null) return;
+        shown = null;
         box.style.removeProperty('--c');
         box.replaceChildren(h('div', 'w-title', o.title || key), h('div', 'push-empty', t('w.noDataYet'), h('code', null, `POST /api/push/${key}`)));
         return;
       }
       const ageEl = box.querySelector('.push-age');
-      if (item.at === lastAt) { if (ageEl) ageEl.textContent = ago(item.at); return; }
-      lastAt = item.at;
+      if (item === shown) { if (ageEl) ageEl.textContent = ago(item.at); return; }
+      shown = item;
       const v = pushView(item);
       const lvl = levelOf(v);
       const c = v.color || LEVEL_COLOR[lvl] || '';
