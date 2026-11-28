@@ -351,10 +351,10 @@ class AgentLink(private val context: Context) {
         val pin = UsbKey.pin(context) ?: return null
         return try {
             val f = usbFactory?.takeIf { it.first == pin }?.second ?: pinnedFactory(pin).also { usbFactory = pin to it }
-            (URL("").openConnection() as HttpsURLConnection).apply {
+            (URL("$USB_BASE$pathAndQuery").openConnection() as HttpsURLConnection).apply {
                 sslSocketFactory = f
                 hostnameVerifier = PINNED_HOSTNAME_VERIFIER
-                setRequestProperty("Authorization", "Bearer ")
+                setRequestProperty("Authorization", "Bearer ${UsbKey.get(context)}")
                 setRequestProperty("X-PhoneBox-App", appVersion)
                 setRequestProperty("X-PhoneBox-Device", deviceId)
                 setRequestProperty("X-PhoneBox-Model", deviceModel)

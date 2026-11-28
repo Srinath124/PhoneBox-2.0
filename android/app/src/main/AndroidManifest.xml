@@ -94,12 +94,6 @@
             android:label="@string/bridge_title"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
-        <activity
-            android:name=".DesktopDisplayActivity"
-            android:exported="false"
-            android:label="Desktop Display"
-            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
-
         <!-- Secondary display mode: genuine Windows extended monitor renderer and touch controller over USB. -->
         <activity
             android:name=".SecondaryDisplayActivity"

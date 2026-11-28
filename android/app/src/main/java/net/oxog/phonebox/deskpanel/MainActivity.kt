@@ -1010,13 +1010,6 @@ class MainActivity : Activity(), SensorEventListener {
             runOnUiThread { startActivity(Intent(this@MainActivity, BridgeActivity::class.java)) }
         }
 
-        /** Opens the Desktop Display mode for the secondary-display feature. */
-        @JavascriptInterface
-        fun openDesktopDisplay(key: String) {
-            if (!ok(key)) return
-            runOnUiThread { startActivity(Intent(this@MainActivity, DesktopDisplayActivity::class.java)) }
-        }
-
         /** Launches the full-screen Windows secondary display view over USB ADB. */
         @JavascriptInterface
         fun launchDisplayMode(key: String) {
