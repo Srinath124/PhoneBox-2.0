@@ -26,6 +26,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -39,13 +40,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * A deliberate swipe down from the top handle (or up from the bottom edge) reveals the control
  * overlay and PhoneBox dashboard shortcut without closing the display session.
  */
-class SecondaryDisplayActivity : Activity(), SurfaceHolder.Callback {
+class SecondaryDisplayActivity : Activity() {
 
     private lateinit var link: AgentLink
     private lateinit var streamClient: FrameStreamClient
     private lateinit var touchSender: TouchEventSender
 
-    private lateinit var surfaceView: SurfaceView
+    private lateinit var imageView: ImageView
     private lateinit var drawerOverlay: View
     private lateinit var handlePill: TextView
     private lateinit var emptyBanner: LinearLayout
@@ -114,16 +115,15 @@ class SecondaryDisplayActivity : Activity(), SurfaceHolder.Callback {
             setBackgroundColor(Color.BLACK)
         }
 
-        surfaceView = object : SurfaceView(this) {
-            override fun performClick(): Boolean = super.performClick()
-        }.apply {
-            holder.addCallback(this@SecondaryDisplayActivity)
+        imageView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.BLACK)
         }
-        surfaceView.setOnTouchListener { view, event ->
+        imageView.setOnTouchListener { view, event ->
             handleSurfaceTouch(view, event)
         }
         root.addView(
-            surfaceView,
+            imageView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
 
@@ -205,33 +205,12 @@ class SecondaryDisplayActivity : Activity(), SurfaceHolder.Callback {
         super.onBackPressed()
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        surfaceReady.set(true)
-        synchronized(renderLock) {
-            lastBitmap?.let { drawBitmapLocked(holder, it) }
-        }
-    }
-
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        synchronized(renderLock) {
-            lastBitmap?.let { drawBitmapLocked(holder, it) }
-        }
-    }
-
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        surfaceReady.set(false)
-    }
-
     private fun renderFrame(bmp: Bitmap) {
-        if (!surfaceReady.get()) {
-            bmp.recycle()
-            return
-        }
         synchronized(renderLock) {
             val prev = lastBitmap
             lastBitmap = bmp
             if (prev != null && prev !== bmp && !prev.isRecycled) prev.recycle()
-            drawBitmapLocked(surfaceView.holder, bmp)
+            imageView.post { imageView.setImageBitmap(bmp) }
         }
     }
 

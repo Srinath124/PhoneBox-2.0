@@ -348,7 +348,8 @@ class AgentLink(private val context: Context) {
 
     /** A pinned HTTPS connection over the ADB reverse USB tunnel for continuous MJPEG streaming. */
     internal fun usbDisplayConnection(pathAndQuery: String): HttpsURLConnection? {
-        val pin = UsbKey.pin(context) ?: return null
+        val pin = UsbKey.pin(context)
+        if (pin == null) return null
         return try {
             val f = usbFactory?.takeIf { it.first == pin }?.second ?: pinnedFactory(pin).also { usbFactory = pin to it }
             (URL("$USB_BASE$pathAndQuery").openConnection() as HttpsURLConnection).apply {

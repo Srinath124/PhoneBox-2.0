@@ -69,12 +69,12 @@ public sealed class DisplayCapture : IDisposable
         try
         {
             using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
-            for (uint a = 0; factory.EnumAdapters1(a, out var adapter).Success; a++)
+            for (uint a = 0; factory.EnumAdapters1((int)a, out var adapter).Success; a++)
             {
                 using (adapter)
                 {
                     var adapterName = adapter.Description1.Description?.TrimEnd('\0') ?? "";
-                    for (uint o = 0; adapter.EnumOutputs(o, out var output).Success; o++)
+                    for (uint o = 0; adapter.EnumOutputs((int)o, out var output).Success; o++)
                     {
                         using (output)
                         {
@@ -119,11 +119,11 @@ public sealed class DisplayCapture : IDisposable
             MonitorEntry? chosenEntry = null;
             var bestScore = int.MinValue;
 
-            for (uint a = 0; factory.EnumAdapters1(a, out var adapter).Success; a++)
+            for (uint a = 0; factory.EnumAdapters1((int)a, out var adapter).Success; a++)
             {
                 var adapterName = adapter.Description1.Description?.TrimEnd('\0') ?? "";
                 var keepAdapter = false;
-                for (uint o = 0; adapter.EnumOutputs(o, out var output).Success; o++)
+                for (uint o = 0; adapter.EnumOutputs((int)o, out var output).Success; o++)
                 {
                     var desc = output.Description;
                     var dev = (desc.DeviceName ?? "").TrimEnd('\0');
@@ -269,11 +269,11 @@ public sealed class DisplayCapture : IDisposable
         try
         {
             var res = _duplication.AcquireNextFrame(timeoutMs, out var frameInfo, out desktopResource);
-            if (res == ResultCode.WaitTimeout)
+            if (res == Vortice.DXGI.ResultCode.WaitTimeout)
             {
                 return AcquireStatus.Unchanged;
             }
-            if (res == ResultCode.AccessLost)
+            if (res == Vortice.DXGI.ResultCode.AccessLost)
             {
                 NeedsReinit = true;
                 return AcquireStatus.AccessLost;
@@ -467,3 +467,4 @@ public sealed class DisplayCapture : IDisposable
     public void Dispose() { }
 }
 #endif
+

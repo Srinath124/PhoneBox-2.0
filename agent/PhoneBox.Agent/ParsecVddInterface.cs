@@ -9,7 +9,7 @@ namespace PhoneBox.Agent;
 /// </summary>
 public static class ParsecVddInterface
 {
-    static readonly Guid AdapterGuid = new("00b41627-04c4-429e-a26e-0265cf50c8fa");
+    static Guid AdapterGuid = new("00b41627-04c4-429e-a26e-0265cf50c8fa");
 
     const uint VDD_IOCTL_ADD = 0x0022E004;
     const uint VDD_IOCTL_REMOVE = 0x0022A008;

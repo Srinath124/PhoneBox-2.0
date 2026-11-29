@@ -1016,7 +1016,6 @@ class MainActivity : Activity(), SensorEventListener {
             if (!ok(key)) return
             runOnUiThread { SecondaryDisplayActivity.launch(this@MainActivity) }
         }
-        }
 
         /**
          * Screen pinning (lock task without a device owner): Home and Recents stay on the panel until it is unpinned

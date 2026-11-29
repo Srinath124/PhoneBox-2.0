@@ -83,7 +83,7 @@ class FrameStreamClient(
             onState(State("connecting", "Connecting over USB..."))
             var conn: HttpsURLConnection? = null
             try {
-                val path = if (testMode) "/api/display/stream?test=1" else "/api/display/stream"
+                val path = if (testMode) "/api/display/stream?test=true" else "/api/display/stream"
                 conn = link.usbDisplayConnection(path)
                 if (conn == null) {
                     onState(State("no_usb", "USB ADB tunnel not ready. Plug USB cable in with USB debugging on."))
