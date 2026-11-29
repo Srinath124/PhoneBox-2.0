@@ -935,7 +935,12 @@ public sealed partial class ConfigStore(string path)
             // owner-only on macOS/Linux: the file holds the Wi-Fi, webhook and Home Assistant keys
             AppPaths.WriteAllTextPrivate(tmp, JsonSerializer.Serialize(cfg, WriteOpts));
             if (File.Exists(path)) AppPaths.CopyPrivate(path, path + ".bak");
-            File.Move(tmp, path, overwrite: true);
+            for (var attempt = 0; ; attempt++)
+            {
+                try { File.Move(tmp, path, overwrite: true); break; }
+                catch (IOException) when (attempt < 5) { Thread.Sleep(10); }
+                catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(10); }
+            }
             Advance(before);
             _config = cfg;
             _stamp = _seen = File.GetLastWriteTimeUtc(path);
@@ -1536,7 +1541,7 @@ public sealed class SecondaryDisplayConfig
 {
     public bool Enabled { get; set; }
     public int TargetFps { get; set; } = 20;
-    public int JpegQuality { get; set; } = 60;
+    public int JpegQuality { get; set; } = 50;
     public string MonitorDeviceName { get; set; } = "";
     public int TestWidth { get; set; } = 1280;
     public int TestHeight { get; set; } = 720;

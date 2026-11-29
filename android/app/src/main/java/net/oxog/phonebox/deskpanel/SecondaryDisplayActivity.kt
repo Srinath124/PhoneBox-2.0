@@ -212,6 +212,16 @@ class SecondaryDisplayActivity : Activity() {
             val prev = lastBitmap
             lastBitmap = bmp
             if (prev != null && prev !== bmp && !prev.isRecycled) prev.recycle()
+            val viewW = imageView.width.toFloat().coerceAtLeast(1f)
+            val viewH = imageView.height.toFloat().coerceAtLeast(1f)
+            val bmpW = bmp.width.toFloat().coerceAtLeast(1f)
+            val bmpH = bmp.height.toFloat().coerceAtLeast(1f)
+            val scale = minOf(viewW / bmpW, viewH / bmpH)
+            val dw = bmpW * scale
+            val dh = bmpH * scale
+            val left = (viewW - dw) / 2f
+            val top = (viewH - dh) / 2f
+            renderRect.set(left, top, left + dw, top + dh)
             imageView.post { imageView.setImageBitmap(bmp) }
         }
     }
