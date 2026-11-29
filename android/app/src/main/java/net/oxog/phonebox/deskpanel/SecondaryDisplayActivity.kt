@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -162,6 +163,24 @@ class SecondaryDisplayActivity : Activity() {
         setContentView(root)
         hideSystemUi()
         enableAndStartStream()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val ch = event.unicodeChar
+            if (ch != 0) {
+                touchSender.sendText(String(charArrayOf(ch.toChar())))
+            } else {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_ENTER -> touchSender.sendKey("enter")
+                    KeyEvent.KEYCODE_DEL -> touchSender.sendKey("backspace")
+                    KeyEvent.KEYCODE_TAB -> touchSender.sendKey("tab")
+                    KeyEvent.KEYCODE_ESCAPE -> touchSender.sendKey("escape")
+                }
+            }
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        return true
     }
 
     override fun onResume() {

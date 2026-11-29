@@ -14,7 +14,9 @@ public sealed record TouchInputPayload(
     int Id = 0,
     double? Dx = null,
     double? Dy = null,
-    List<TouchPointerItem>? Pointers = null);
+    List<TouchPointerItem>? Pointers = null,
+    string? Text = null,
+    string? Key = null);
 
 /// <summary>
 /// Translates normalized phone touch and pointer coordinates on the secondary display into real Windows
@@ -103,6 +105,15 @@ public static class DisplayInputHandler
         if (msg is null) return;
 
         var action = (msg.Action ?? "").Trim().ToLowerInvariant();
+        if (action == "key")
+        {
+            TouchEventsProcessed++;
+#if WINDOWS
+            if (!string.IsNullOrEmpty(msg.Text)) TypeText(msg.Text!);
+            else if (!string.IsNullOrEmpty(msg.Key)) SendSpecialKey(msg.Key!);
+#endif
+            return;
+        }
         if (double.IsFinite(msg.X) && double.IsFinite(msg.Y))
         {
             LastTouchX = Math.Clamp(msg.X, 0.0, 1.0);
@@ -387,6 +398,45 @@ public static class DisplayInputHandler
         SendInput(1, inputs, Marshal.SizeOf<INPUT>());
     }
 
+    private static void TypeText(string text)
+    {
+        foreach (var ch in text)
+        {
+            INPUT[] inputs =
+            [
+                KeyboardInput(0, (ushort)ch, KEYEVENTF_UNICODE),
+                KeyboardInput(0, (ushort)ch, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
+            ];
+            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        }
+    }
+
+    private static void SendSpecialKey(string key)
+    {
+        ushort vk = key.ToLowerInvariant() switch
+        {
+            "enter" or "return" => 0x0D,
+            "backspace" or "delete" => 0x08,
+            "tab" => 0x09,
+            "escape" or "esc" => 0x1B,
+            "space" => 0x20,
+            _ => 0,
+        };
+        if (vk == 0) return;
+        INPUT[] inputs =
+        [
+            KeyboardInput(vk, 0, 0),
+            KeyboardInput(vk, 0, KEYEVENTF_KEYUP),
+        ];
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    private static INPUT KeyboardInput(ushort vk, ushort scan, uint flags) => new()
+    {
+        type = INPUT_KEYBOARD,
+        u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags } },
+    };
+
     private static INPUT MouseInput(int dx, int dy, uint data, uint flags) => new()
     {
         type = INPUT_MOUSE,
@@ -399,6 +449,9 @@ public static class DisplayInputHandler
     private const int SM_CYVIRTUALSCREEN = 79;
     private const uint TOUCH_FEEDBACK_DEFAULT = 0x1;
     private const uint INPUT_MOUSE = 0;
+    private const uint INPUT_KEYBOARD = 1;
+    private const uint KEYEVENTF_UNICODE = 0x0004;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
     private const uint MOUSEEVENTF_MOVE = 0x0001;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     private const uint MOUSEEVENTF_LEFTUP = 0x0004;
@@ -482,7 +535,14 @@ public static class DisplayInputHandler
     private struct INPUT { public uint type; public InputUnion u; }
 
     [StructLayout(LayoutKind.Explicit)]
-    private struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; }
+    private struct InputUnion
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public nint dwExtraInfo; }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public nint dwExtraInfo; }

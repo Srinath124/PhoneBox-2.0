@@ -75,6 +75,26 @@ class TouchEventSender(private val link: AgentLink) {
         }
     }
 
+    fun sendText(text: String) {
+        if (text.isEmpty() || closed) return
+        val json = JSONObject()
+            .put("mode", "keyboard")
+            .put("action", "key")
+            .put("text", text)
+            .toString()
+        dispatchPayload(json, false)
+    }
+
+    fun sendKey(key: String) {
+        if (key.isEmpty() || closed) return
+        val json = JSONObject()
+            .put("mode", "keyboard")
+            .put("action", "key")
+            .put("key", key)
+            .toString()
+        dispatchPayload(json, false)
+    }
+
     fun handleTouchEvent(event: MotionEvent, renderRect: RectF, viewWidth: Int, viewHeight: Int): Boolean {
         val action = event.actionMasked
         val idx = event.actionIndex
