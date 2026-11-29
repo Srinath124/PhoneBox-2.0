@@ -97,6 +97,8 @@ class SecondaryDisplayActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        orientationMode = 2
 
         link = AgentLink(this)
         touchSender = TouchEventSender(link)
@@ -431,7 +433,7 @@ class SecondaryDisplayActivity : Activity() {
             setTextColor(0xFFEEF2F6.toInt())
         }
         drawerStatusText = infoLine("Link: Connecting...")
-        drawerResText = infoLine("Resolution: 720 × 1280 target")
+        drawerResText = infoLine("Resolution: 1280 x 720 target")
         drawerMetricsText = infoLine("Rate: -- FPS · -- ms · -- KB/s")
         drawerDriverText = infoLine("Virtual monitor: Checking...")
 

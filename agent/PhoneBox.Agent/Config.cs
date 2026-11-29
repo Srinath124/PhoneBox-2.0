@@ -1536,10 +1536,10 @@ public sealed class SecondaryDisplayConfig
 {
     public bool Enabled { get; set; }
     public int TargetFps { get; set; } = 20;
-    public int JpegQuality { get; set; } = 70;
+    public int JpegQuality { get; set; } = 60;
     public string MonitorDeviceName { get; set; } = "";
-    public int TestWidth { get; set; } = 720;
-    public int TestHeight { get; set; } = 1280;
+    public int TestWidth { get; set; } = 1280;
+    public int TestHeight { get; set; } = 720;
 }
 
 /// <summary>
